@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import recorded from "../test-support/fixtures/task-api-2.7.0-options.json";
+import recorded from "../test-support/fixtures/task-api-2.9.0-options.json";
 import type { EngineOption } from "./engine-options.ts";
 import { OPTION_CATALOGUE, type OptionValue } from "./option-catalogue.ts";
 import { optionWarnings, WARNING_CODES, type OptionWarning, type WarningContext } from "./option-warnings.ts";
@@ -8,7 +8,7 @@ import { reconcileOptions } from "../server/options/reconcile.ts";
 
 const options = reconcileOptions(recorded as EngineOption[]);
 const defaults: Record<string, OptionValue> = Object.fromEntries(options.map((option) => [option.name, option.defaultValue]));
-const context: WarningContext = { engine: { kind: "local", gpu: true, cpuCores: 8 }, photoCount: 120 };
+const context: WarningContext = { engine: { kind: "local", gpu: true, cpuCores: 16 }, photoCount: 120 };
 
 /** The warnings for the engine defaults with the given values changed. */
 function warnings(changes: Record<string, OptionValue>, at: WarningContext = context): OptionWarning[] {
@@ -28,7 +28,7 @@ const RULES: Array<{ code: OptionWarning["code"]; fires: Record<string, OptionVa
   { code: "warn.quality_both", fires: { "pc-quality": "ultra", "feature-quality": "ultra" }, rows: ["feature-quality", "pc-quality"], silent: [{ "pc-quality": "ultra", "feature-quality": "high" }] },
   { code: "warn.hamming_cpu", fires: { "matcher-type": "hamming" }, rows: ["matcher-type"], at: { ...context, engine: { kind: "local", gpu: false, cpuCores: 8 } }, silent: [{ "matcher-type": "flann" }] },
   { code: "warn.planar", fires: { "sfm-algorithm": "planar" }, rows: ["sfm-algorithm"], silent: [{ "sfm-algorithm": "triangulation" }] },
-  { code: "warn.processes_over_cores", fires: { "max-concurrency": 9 }, rows: ["max-concurrency"], silent: [{ "max-concurrency": 8 }, { "max-concurrency": 2 }] },
+  { code: "warn.processes_over_cores", fires: { "max-concurrency": 17 }, rows: ["max-concurrency"], silent: [{ "max-concurrency": 16 }, { "max-concurrency": 2 }] },
   { code: "warn.nothing_to_view", fires: { "skip-orthophoto": true, "skip-3dmodel": true }, rows: ["skip-orthophoto", "skip-3dmodel"], silent: [{ "skip-orthophoto": true }, { "skip-orthophoto": true, "skip-3dmodel": true, dsm: true }, { "skip-orthophoto": true, "skip-3dmodel": true, dtm: true }] },
   { code: "warn.end_with", fires: { "end-with": "odm_dem" }, rows: ["end-with"], silent: [{ "end-with": "odm_postprocess" }] },
   { code: "warn.rerun_from", fires: { "rerun-from": "odm_meshing" }, rows: ["rerun-from"], silent: [{ "rerun-from": "" }] },
@@ -65,7 +65,7 @@ test("the hamming warning needs a local engine that is known to use the CPU", ()
 
 test("the process count warning needs the cores the engine reports, and says how many", () => {
   expect(codes({ "max-concurrency": 64 }, { ...context, engine: { ...context.engine, cpuCores: null } })).not.toContain("warn.processes_over_cores");
-  expect(warnings({ "max-concurrency": 9 }).find((warning) => warning.code === "warn.processes_over_cores")?.data).toEqual({ cores: 8 });
+  expect(warnings({ "max-concurrency": 17 }).find((warning) => warning.code === "warn.processes_over_cores")?.data).toEqual({ cores: 16 });
 });
 
 test("the split warning needs the photo count", () => {
@@ -75,6 +75,12 @@ test("the split warning needs the photo count", () => {
 test("raising both quality settings says so once, for both", () => {
   const raised = codes({ "pc-quality": "high", "feature-quality": "ultra" });
   expect(raised.filter((code) => code.startsWith("warn.quality_"))).toEqual(["warn.quality_both"]);
+});
+
+test("ultra-plus is above the default like every other raised quality, alone and with photo detail quality", () => {
+  const quality = (changes: Record<string, OptionValue>) => warnings(changes).filter((warning) => warning.code.startsWith("warn.quality_"));
+  expect(quality({ "pc-quality": "ultra-plus" })).toEqual([{ code: "warn.quality_point_cloud", options: ["pc-quality"] }]);
+  expect(quality({ "pc-quality": "ultra-plus", "feature-quality": "ultra" })).toEqual([{ code: "warn.quality_both", options: ["feature-quality", "pc-quality"] }]);
 });
 
 test("the stop stage lists the outputs of every later stage, in the order the run makes them", () => {
