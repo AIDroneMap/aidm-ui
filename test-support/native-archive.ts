@@ -60,7 +60,7 @@ export async function buildNativeArchive(options: {
   badInfo?: boolean;
   /** A package that holds no program. */
   omitExecutable?: boolean;
-  /** The program's name: `aidm-api.exe` for a Windows package. Default `aidm-api`. */
+  /** The program's name: `aidm-api.exe` for a Windows package, which also holds the batch helper. Default `aidm-api`. */
   program?: string;
 }): Promise<TestArchive> {
   const platform = options.program === "aidm-api.exe" ? "windows-x64" : "linux-x64";
@@ -69,6 +69,10 @@ export async function buildNativeArchive(options: {
   try {
     mkdirSync(join(work, folder, "engine"), { recursive: true });
     writeFileSync(join(work, folder, "engine", "README"), "A stand-in for the engine.\n");
+    if (platform === "windows-x64") {
+      mkdirSync(join(work, folder, "helpers"));
+      writeFileSync(join(work, folder, "helpers", "odm_python.bat"), `rem ${options.version}\r\n`);
+    }
     const executable = join(work, folder, options.program ?? "aidm-api");
     if (options.omitExecutable !== true) {
       writeFileSync(executable, fakeProgramScript({ ...options, reports: options.reports ?? options.version }));

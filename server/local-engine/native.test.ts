@@ -508,6 +508,7 @@ test("with the Windows ways the package is unpacked to aidm-api.exe, started hid
     { argv: [program, "--config", engineConfigFile(folder, "2.6.0")], windowsHide: true },
   ]);
   expect(JSON.parse(readFileSync(engineConfigFile(folder, "2.6.0"), "utf8")).host).toBe("127.0.0.1");
+  expect(readFileSync(join(folder, "engine-data", "helpers", "odm_python.bat"), "utf8")).toBe("rem 2.6.0\r\n");
   const pid = spawner.starts[0]?.pid as number;
   strays.push(pid);
   await first.stop({ leaveEngines: true });
