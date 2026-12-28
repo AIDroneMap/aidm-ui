@@ -5,6 +5,7 @@ import { api, ApiFailure } from "../api.ts";
 import { Button } from "../controls/Button.tsx";
 import { Notice } from "../controls/Notice.tsx";
 import { formatCount } from "../engines.ts";
+import { isRefusal, RunWarnings } from "./RunWarnings.tsx";
 import { t } from "../i18n/translate.ts";
 import { messageParams } from "../machine.ts";
 import type { LogLines } from "../runs.ts";
@@ -42,7 +43,7 @@ function useFailureLines(runId: number, failure: RunFailureView | null, held: Lo
 /**
  * A failed run: the stage it failed in, the engine's own message, and the
  * last lines of the log with the first error marked, so the operator does
- * not read the whole log. What to do next sits under it.
+ * not read the whole log. A refusal this page can explain comes before them. What to do next sits under it.
  */
 export function RunFailure({ run, held, level, actions, onShowLog }: { run: RunView; held: LogLines; level: 2 | 3; actions?: ReactNode; onShowLog: () => void }) {
   const failure = run.failure ?? null;
@@ -57,6 +58,7 @@ export function RunFailure({ run, held, level, actions, onShowLog }: { run: RunV
         {run.engineMessage !== null && <p>{t("run.engine_said", { message: run.engineMessage })}</p>}
         {run.problem && <p>{t(run.problem.code, messageParams(new ApiFailure(0, run.problem.code, run.problem.data)))}</p>}
       </Notice>
+      <RunWarnings warnings={(run.warnings ?? []).filter(isRefusal)} level={level} />
       {failure && lines && lines.length > 0 && (
         <>
           <p className="run-failure-caption" id="run-failure-lines">

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RunView } from "../../../shared/api-types.ts";
 import { stagesOf } from "../../../shared/run-stages.ts";
+import { RUN_WARNING_CODES, type RunWarningView } from "../../../shared/run-warnings.ts";
 import { RunProgress, type RunProgressProps } from "../components/RunProgress.tsx";
 import { formatClock } from "../format.ts";
 import { t } from "../i18n/translate.ts";
@@ -162,4 +163,62 @@ test("the open log shows a separator, in the interface's words, where the engine
   const html = renderToStaticMarkup(<RunLog runId={12} lines={lines} count={3} open onToggle={() => {}} />);
   expect(html).toContain("old one\nold two\nThe engine restarted here. The lines below are from its new start.\nnew one");
   expect(untranslatedText(html, ["old one\nold two\nThe engine restarted here. The lines below are from its new start.\nnew one"])).toEqual([]);
+});
+
+const tilt = "[WARNING] The cameras of the model lean about 12 degrees to the same side.";
+const warning = (view: Partial<RunWarningView> & Pick<RunWarningView, "code">): RunWarningView => ({ data: {}, lines: [tilt], more: false, line: 0, ...view });
+
+test("what the engine warned of comes before the results, in plain words with its own lines and the log one button away", () => {
+  const skipped = '[WARNING] <img src="x" onerror="alert(1)">.tif will not be used: it is not a file';
+  const html = render({ state: "completed", stages: stagesOf([], null, "completed"), results: { state: "ready", archiveSize: 10, outputs: [] }, warnings: [
+    warning({ code: "run.warning.tilted_model", data: { degrees: 12 } }),
+    warning({ code: "run.warning.inputs_left_out", lines: [skipped], more: true }),
+    warning({ code: "run.warning.calibration_off", lines: ["[WARNING] No photo is thermal, disabling --radiometric-calibration camera"] }),
+  ] });
+  expect(html).toContain("<h2>The model is probably tilted</h2>");
+  expect(html).toContain("the cameras lean about 12 degrees to the same side");
+  expect(html).toContain(`<li>${tilt}</li>`);
+  expect(html).toContain("<h2>The engine left out some of the photos or videos</h2>");
+  // A file name is text, never markup.
+  expect(html).not.toContain("<img");
+  expect(html).toContain("&lt;img src=");
+  expect(html).toContain("The engine log has more lines like these.");
+  expect(html).toContain("<h2>Radiometric calibration was switched off</h2>");
+  expect(html.indexOf('aria-label="Reported by the engine"')).toBeLessThan(html.indexOf('aria-label="Results"'));
+  expect(html.match(/Show the whole log/g)).toHaveLength(1);
+  expect(untranslatedText(html, ["North field", "Barn engine", tilt, skipped, "[WARNING] No photo is thermal, disabling --radiometric-calibration camera"])).toEqual([]);
+  expect(render({ state: "completed" })).not.toContain("Reported by the engine");
+});
+
+test("a refusal of a Windows path is explained inside the failure, before the last lines of the log", () => {
+  const refusal = "[ERROR] Cannot use project path C:\\Zoé: it holds 'é'";
+  const html = render({ state: "failed", engineMessage: "Cannot process dataset", failure: { stage: null, from: 0, to: 1, errorLine: 0 }, warnings: [
+    warning({ code: "run.refusal.folder_letters", data: { letter: "é" }, lines: [refusal] }),
+    warning({ code: "run.warning.inputs_left_out", lines: ["[WARNING] a.jpg seems corrupted and will not be used"] }),
+  ] }, { lines: [refusal] });
+  expect(html).toContain("The path of the engine&#x27;s data folder holds the letter é.");
+  expect(html.indexOf("The run failed")).toBeLessThan(html.indexOf("The engine cannot use its data folder"));
+  expect(html.indexOf("The engine cannot use its data folder")).toBeLessThan(html.indexOf("The last line of the log:"));
+  expect(html.indexOf("The last line of the log:")).toBeLessThan(html.indexOf("The engine left out some"));
+  expect(html.match(/The engine cannot use its data folder/g)).toHaveLength(1);
+  expect(html.match(/Show the whole log/g)).toHaveLength(1);
+});
+
+test("every code the engine's lines can give has a title and an explanation with its values", () => {
+  for (const code of RUN_WARNING_CODES) {
+    const html = render({ warnings: [warning({ code, data: { degrees: 12, letter: "é", sign: "%" } })] });
+    expect(untranslatedText(html, ["North field", "Barn engine", tilt]), code).toEqual([]);
+    expect(html, code).not.toMatch(/run\.(warning|refusal)\.|\{\w+\}/);
+  }
+});
+
+test("while the engine reports a wait the run says so, with no progress and no processing time", () => {
+  const html = render({ engineWait: true, progress: 0, processingTime: 4000, stages: stagesOf([], null, "processing") });
+  expect(html).toContain("Waiting for the previous run to stop");
+  expect(html).toContain("This run starts when that one has ended.");
+  expect(html).not.toContain("The engine is processing the images");
+  expect(html).not.toContain("Processing");
+  expect(html).toMatch(/Started 10 min/);
+  expect(html).toContain("Cancel the run");
+  expect(render({ engineWait: false })).not.toContain("Waiting for the previous run to stop");
 });
