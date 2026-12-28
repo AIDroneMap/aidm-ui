@@ -14,7 +14,7 @@ import { installAudits } from "../../controls/page-audits.ts";
 import texts from "../../i18n/en.json";
 
 const words = texts as Record<string, string>;
-const KEYS = { Tab: 9, Enter: 13, " ": 32, z: 90 } as const;
+const KEYS = { Tab: 9, Enter: 13, " ": 32, z: 90, Backspace: 8, End: 35, Home: 36, ArrowLeft: 37, ArrowRight: 39 } as const;
 const HOST = "node.example.com:3000";
 const TOKEN = "fake-for-tests-abc123";
 const ADDRESS = `http://${HOST}/?token=${TOKEN}`;
@@ -130,6 +130,17 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
       expect(await evaluate<string>("document.activeElement.textContent")).toBe(words["settings.cluster.replace"]!);
       await holdsNone("after the focus");
     };
+    /** The focused field while an address with a token is in it: the browser itself keeps the text from a screen reader, whatever the styles say. */
+    const coversTyping = async (label: string) => {
+      expect(await evaluate<unknown>(`({ focused: document.activeElement === ${field}, type: ${field}.type, autocomplete: ${field}.autocomplete, readOnly: ${field}.readOnly })`), label)
+        .toEqual({ focused: true, type: "password", autocomplete: "new-password", readOnly: false });
+      const { nodes } = await send("Accessibility.getFullAXTree");
+      expect(JSON.stringify(nodes), `${label}, as a screen reader gets it`).not.toContain(TOKEN);
+      const node = nodes.find((item: any) => item.role?.value === "textbox" && item.properties?.some((property: any) => property.name === "focused" && property.value.value));
+      expect(node?.value?.value, `${label}, the value a screen reader gets`).toMatch(/^•+$/);
+      expect(node?.description?.value, `${label}, where the photos go`).toContain(SHOWN);
+      expect(await evaluate<string>("document.body.innerText"), label).not.toContain(TOKEN);
+    };
     const drawn = async (notices: string, label: string) => {
       await evaluate("Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {}))).then(() => true)");
       expect(await evaluate<string[]>(`${notices}.flatMap((notice) => audits.textContrast(notice))`), `text, ${label}`).toEqual([]);
@@ -158,10 +169,39 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
       await wait(says(settingsNotices, "warn.cluster_scheme_port"));
       await type(ADDRESS);
       await wait(says(settingsNotices, "warn.cluster_unlisted"));
-      // While it is typed the field draws dots, and says under it where the photos go.
-      expect(await evaluate<string>(`getComputedStyle(${field}).webkitTextSecurity`)).toBe("disc");
-      expect(await evaluate<string>(`${field}.closest('.field').textContent`)).toContain(SHOWN);
-      expect(await evaluate<string>("document.body.innerText")).not.toContain(TOKEN);
+      await coversTyping(`pasted, ${theme}`);
+      await drawn(`[${field}.closest('.settings-row')]`, `covered address, ${theme}`);
+      // Typed key by key instead: the field covers the text from the first character of the hidden part on, and keeps the focus and the caret.
+      await type(`http://${HOST}/`);
+      expect(await evaluate<string>(`${field}.type`)).toBe("text");
+      for (const character of `?token=${TOKEN}`) {
+        await send("Input.insertText", { text: character });
+        expect(await evaluate<string>(`${field}.type`)).toBe("password");
+      }
+      await coversTyping(`typed, ${theme}`);
+      // It is edited like any field: from the end, from the start, and by going back to an address with nothing to hide.
+      for (const key of ["Backspace", "ArrowLeft"] as const) await press(key);
+      await send("Input.insertText", { text: "x" });
+      await press("Backspace");
+      await press("ArrowRight");
+      await send("Input.insertText", { text: TOKEN.at(-1)! });
+      await press("Home");
+      await send("Input.insertText", { text: "x" });
+      await press("Backspace");
+      expect(await evaluate<string>(`${field}.value`)).toBe(ADDRESS);
+      await coversTyping(`edited, ${theme}`);
+      await press("End");
+      for (let left = `?token=${TOKEN}`.length; left > 0; left--) await press("Backspace");
+      expect(await evaluate<unknown>(`({ type: ${field}.type, value: ${field}.value, caret: ${field}.selectionStart })`)).toEqual({ type: "text", value: `http://${HOST}/`, caret: `http://${HOST}/`.length });
+      // Put in the middle, the hidden part leaves the caret where it was typed.
+      await type(`http://${HOST}`);
+      await press("Home");
+      for (let step = 0; step < "http://".length; step++) await press("ArrowRight");
+      await send("Input.insertText", { text: "user:" });
+      await send("Input.insertText", { text: `${TOKEN}@` });
+      expect(await evaluate<unknown>(`({ type: ${field}.type, value: ${field}.value, caret: ${field}.selectionStart })`)).toEqual({ type: "password", value: `http://user:${TOKEN}@${HOST}`, caret: `http://user:${TOKEN}@`.length });
+      await type(ADDRESS);
+      await coversTyping(`typed over, ${theme}`);
       await press("Tab");
       await hidesToken(`typed, ${theme}`);
       // Replace, then leave without typing: the run keeps its address. Undo brings no token back.
