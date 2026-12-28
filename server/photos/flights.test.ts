@@ -20,6 +20,13 @@ test("a gap of exactly thirty minutes stays in a flight, and a longer gap starts
   expect(result.unassignedCount).toBe(0);
 });
 
+test("fractions of a second decide the thirty-minute boundary", () => {
+  const counts = (last: string) => detectFlights([photo("a", "2026-10-29T09:00:00.02"), photo("b", last)]).flights.map(flight => flight.photoCount);
+  expect(counts("2026-10-29T09:30:00.02")).toEqual([2]);
+  expect(counts("2026-10-29T09:30:00.021")).toEqual([1, 1]);
+  expect(counts("2026-10-29T09:30:00.2")).toEqual([1, 1]);
+});
+
 test("recorded offsets compare instants and remain separate from camera time", () => {
   const result = detectFlights([
     photo("a", "2026-10-29T09:00:00+02:00"),

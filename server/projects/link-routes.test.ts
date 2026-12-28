@@ -82,7 +82,7 @@ test("archive facts belong to the completed run's address and disappear with loc
   const uuid = h.runs.get(run.id)!.taskUuid!;
   const path = join(h.dataFolder, "fixture.zip");
   writeStoredZip(path, [{ name: "images.json", data: new TextEncoder().encode(JSON.stringify([
-    { filename: "one.jpg", camera_make: "DJI", camera_model: "FC300S", width: 4000, height: 2250, latitude: 0, longitude: 0, path_file: "/private/photos/one.jpg" },
+    { filename: "one.jpg", camera_make: "DJI", camera_model: "FC300S", width: 4000, height: 2250, latitude: 0, longitude: 45, path_file: "/private/photos/one.jpg" },
     { filename: "two.jpg", camera_make: "DJI", camera_model: "FC300S", width: 4000, height: 2250 },
   ])) }]);
   api.setTask(uuid, { statusCode: 40, processingTime: 100, results: new Uint8Array(await Bun.file(path).arrayBuffer()), output: ["Finished"] });

@@ -21,11 +21,13 @@ test("aggregates facts from retained image metadata", async () => {
   const path = await archive(JSON.stringify([
     { filename: "one.jpg", camera_make: "DJI", camera_model: "FC300S", width: 4000, height: 2250, latitude: 0, longitude: 0, path_file: "/private/one.jpg" },
     { filename: "two.jpg", camera_make: "DJI", camera_model: "FC300S", width: 4000, height: 2250 },
+    { filename: "equator.jpg", camera_make: "DJI", camera_model: "FC300S", width: 4000, height: 2250, latitude: 0, longitude: 45 },
+    { filename: "meridian.jpg", camera_make: "DJI", camera_model: "FC300S", width: 4000, height: 2250, latitude: 12, longitude: 0 },
   ]));
   expect(await readLinkedPhotoFacts(path)).toEqual({
-    photoCount: 2, withoutGps: 1,
-    cameras: [{ make: "DJI", model: "FC300S", photoCount: 2 }],
-    dimensions: [{ width: 4000, height: 2250, photoCount: 2 }],
+    photoCount: 4, withoutGps: 2,
+    cameras: [{ make: "DJI", model: "FC300S", photoCount: 4 }],
+    dimensions: [{ width: 4000, height: 2250, photoCount: 4 }],
   });
 });
 
@@ -55,7 +57,7 @@ test("rejects missing, invalid and oversized metadata", async () => {
 });
 
 test("reads a deflated entry and rejects a false uncompressed size", async () => {
-  const data = Buffer.from(JSON.stringify([{ filename: "one.jpg", latitude: 0, longitude: 0 }]));
+  const data = Buffer.from(JSON.stringify([{ filename: "one.jpg", latitude: 0, longitude: 45 }]));
   const path = await archive(data.toString());
   const stored = await readFile(path);
   const nameLength = stored.readUInt16LE(26);
