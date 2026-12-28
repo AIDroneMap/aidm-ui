@@ -35,10 +35,11 @@ import { spawnEngine, type SpawnEngine } from "./native-package.ts";
 // package on a disposable test machine. MODEL_ACCEPTANCE=1 also renders the
 // archived model through the actual server route in Chromium.
 //
-// The archive's SHA-256 comes from the release's own SHA256SUMS over HTTPS.
-// That proves only that the download is whole, not that the release is the
-// right one. The real check comes from the signed manifest, once aidm-api
-// publishes one (AIDroneMap/aidm-api#25).
+// The archive's SHA-256 comes from AIDM_REAL_TASK_API_ARCHIVE_SHA256 when set,
+// as in CI, and otherwise from the release's own SHA256SUMS over HTTPS.
+// Reading SHA256SUMS over HTTPS proves only that the download is whole, not
+// that the release is the right one. The real check comes from the signed
+// manifest, once aidm-api publishes one (AIDroneMap/aidm-api#25).
 const version = process.env.AIDM_REAL_TASK_API_VERSION;
 const SLOW = 300_000;
 // A locally built package can be exercised on a disposable test machine before release.
@@ -67,6 +68,21 @@ async function publishedChecksum(): Promise<string> {
     if (name === archiveName && sum !== undefined && /^[0-9a-f]{64}$/.test(sum)) return sum;
   }
   throw new Error(`SHA256SUMS has no line for ${archiveName}.`);
+}
+
+/** Validates a lowercase 64-character hex SHA-256 digest. */
+function validateChecksum(value: string, label: string): string {
+  if (!/^[0-9a-f]{64}$/.test(value)) throw new Error(`${label} must be a 64-character lowercase hex SHA-256 digest.`);
+  return value;
+}
+
+/** Returns the pinned release checksum when set, otherwise reads SHA256SUMS over HTTPS. */
+async function releaseChecksum(
+  pinned: string | undefined = packageSha256,
+  readPublished: () => Promise<string> = publishedChecksum,
+): Promise<string> {
+  if (pinned !== undefined) return validateChecksum(pinned, "AIDM_REAL_TASK_API_ARCHIVE_SHA256");
+  return readPublished();
 }
 
 /** The archive's size in bytes, from a one-byte ranged request, since the manifest has to say it. */
@@ -129,7 +145,7 @@ async function rewrappedWindowsZip(work: string): Promise<{ path: string; sha256
   const response = await fetch(`${releaseUrl}/${archiveName}`, { redirect: "follow" });
   if (!response.ok) throw new Error(`${archiveName} answered ${response.status}.`);
   const zip = Buffer.from(await response.arrayBuffer());
-  expect(new Bun.CryptoHasher("sha256").update(zip).digest("hex")).toBe(await publishedChecksum());
+  expect(new Bun.CryptoHasher("sha256").update(zip).digest("hex")).toBe(await releaseChecksum());
   const top = archiveName.replace(/\.zip$/, "");
   const unpacked = join(work, "unpacked");
   forEachZipEntry(zip, (name, read) => {
@@ -220,6 +236,23 @@ test("the real task API's Windows machine offers the Windows CPU package", async
   }
 });
 
+test("the release checksum prefers a valid pinned digest and rejects a malformed one", async () => {
+  const pinned = "e23be2dd8158a799111568ed700aafdff84451ae26f697a48962a2502a3bf767";
+  const fallback = "3eee1b639fdf8bc9099c4e99e484e2b2b8d5d05004aa7010c5faba398fe9c926";
+  let fetched = 0;
+  const readFallback = async () => {
+    fetched += 1;
+    return fallback;
+  };
+  expect(await releaseChecksum(pinned, readFallback)).toBe(pinned);
+  expect(fetched).toBe(0);
+  await expect(releaseChecksum("", readFallback)).rejects.toThrow("64-character lowercase hex SHA-256 digest");
+  await expect(releaseChecksum("not-a-sha256", readFallback)).rejects.toThrow("64-character lowercase hex SHA-256 digest");
+  expect(fetched).toBe(0);
+  expect(await releaseChecksum(undefined, readFallback)).toBe(fallback);
+  expect(fetched).toBe(1);
+});
+
 real(
   "the real task API in test mode is installed as a native package and runs the sample job",
   async () => {
@@ -261,7 +294,7 @@ real(
       }) as typeof fetch;
     } else {
       variant.size = await archiveSize();
-      variant.sha256 = await publishedChecksum();
+      variant.sha256 = await releaseChecksum();
     }
     const assets = modelAcceptance ? await modelAcceptanceAssets(join(scratch, "viewer")) : undefined;
     const manifest = sampleManifest({
@@ -365,6 +398,15 @@ real(
     const catalogue = (await reconciled.json()) as { options: ReconciledOption[] };
     // The package runs in test mode, so it serves the list bundled in its release, whatever version it is.
     assertCatalogueDrift(catalogue.options, version as string, "test-mode");
+    const checksUltraPlus = compareVersions(version as string, "2.9.0") >= 0;
+    if (checksUltraPlus) {
+      // This checks the option list bundled with the test-mode package, not a real engine run.
+      expect(catalogue.options.find((option) => option.name === "pc-quality")).toMatchObject({
+        domain: ["ultra-plus", "ultra", "high", "medium", "low", "lowest"],
+        defaultValue: "medium",
+        changes: [],
+      });
+    }
 
     const events: RunView[] = [];
     const unsubscribe = h.tracker.subscribe(1, (event) => { if (event.type === "run") events.push(event.run); });
@@ -526,7 +568,9 @@ real(
     expect(projectResponse.status).toBe(201);
     const uploadedProject = await projectResponse.json() as ProjectView;
     await uploadPhotos(uploadedProject.id);
-    const editedSettings = [{ name: "orthophoto-resolution", value: 8 }];
+    const editedSettings = checksUltraPlus
+      ? [{ name: "orthophoto-resolution", value: 8 }, { name: "pc-quality", value: "ultra-plus" }]
+      : [{ name: "orthophoto-resolution", value: 8 }];
     const reviewResponse = await fetch(`${h.base}/api/projects/${uploadedProject.id}/run-review`, {
       method: "POST", body: JSON.stringify({ engineId, preset: "quick-map", options: editedSettings }),
     });
@@ -535,6 +579,7 @@ real(
     expect(review).toMatchObject({ project: { id: uploadedProject.id }, engine: { id: engineId }, preset: "quick-map", wayIn: "upload", photos: { included: 3, excluded: 0, total: 3 }, blocked: null });
     expect(review.revision).toBeTruthy();
     expect(review.options).toContainEqual(expect.objectContaining({ name: "orthophoto-resolution", value: 8 }));
+    if (checksUltraPlus) expect(review.options).toContainEqual(expect.objectContaining({ name: "pc-quality", value: "ultra-plus" }));
     // The editor has one row per option the live task API reports, with the exact exception of the list a test-mode package bundles.
     const reportedOptions = await client.options();
     if (!reportedOptions.ok) throw new Error("The task API did not list its options.");
@@ -564,6 +609,7 @@ real(
     const untouchedOptions = await taskOptions(h.runs.get(projectRun.id)!.taskUuid!);
     expect(untouchedOptions).toContainEqual({ name: "tiles", value: true });
     expect(untouchedOptions).toContainEqual({ name: "no-gpu", value: true });
+    if (checksUltraPlus) expect(untouchedOptions).toContainEqual({ name: "pc-quality", value: "ultra-plus" });
     expect((await fetch(`${h.base}/api/presets/${savedPreset.id}`, { method: "DELETE" })).status).toBe(204);
     expect((await (await fetch(`${h.base}/api/runs/${projectRun.id}`)).json()).presetName).toBe("Field settings");
     const projectArchiveResponse = await fetch(`${h.base}/api/runs/${projectRun.id}/results`);
