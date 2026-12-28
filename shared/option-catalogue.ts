@@ -1,5 +1,5 @@
-// Source: https://github.com/AIDroneMap/aidm/blob/68c643965349e7e0bb5e2a0595bcbeca645c70fe/modules/config.py
-// The facts of the 17 entries ADR 0012 shows come from the recorded 2.7.0 list in test-support/fixtures/task-api-2.7.0-options.json.
+// Source: https://github.com/AIDroneMap/aidm/blob/v0.5.0/modules/config.py
+// The facts match the list task API 2.9.0 reports for engine 0.5.0, recorded in test-support/fixtures/task-api-2.9.0-options.json.
 // How the affects tags are chosen: docs/notes/0138-affects-tags.md.
 export const PRESET_IDS = ["quick-map", "map-with-heights", "3d-model", "ground-model", "multispectral-map", "custom"] as const;
 
@@ -60,7 +60,7 @@ export const OPTION_CATALOGUE: readonly CatalogueOption[] = [
   { name: "sfm-algorithm", bin: "shown", group: "matching-and-reconstruction", type: "enum", domain: ["incremental","triangulation","planar"], defaultValue: "incremental", presets: {}, dependencies: [], costTag: "processing-time", affects: ["quality","time"], locked: null },
   { name: "use-hybrid-bundle-adjustment", bin: "shown", group: "matching-and-reconstruction", type: "bool", domain: "", defaultValue: false, presets: {}, dependencies: [], costTag: "processing-time", affects: ["time"], locked: null },
   { name: "sfm-no-partial", bin: "shown", group: "matching-and-reconstruction", type: "bool", domain: "", defaultValue: false, presets: {}, dependencies: [], costTag: null, affects: ["quality"], locked: null },
-  { name: "pc-quality", bin: "shown", group: "point-cloud", type: "enum", domain: ["ultra","high","medium","low","lowest"], defaultValue: "medium", presets: {}, dependencies: [], costTag: "processing-time-and-memory", affects: ["quality","time","memory","point-cloud"], locked: null },
+  { name: "pc-quality", bin: "shown", group: "point-cloud", type: "enum", domain: ["ultra-plus","ultra","high","medium","low","lowest"], defaultValue: "medium", presets: {}, dependencies: [], costTag: "processing-time-and-memory", affects: ["quality","time","memory","point-cloud"], locked: null },
   { name: "pc-filter", bin: "shown", group: "point-cloud", type: "float", domain: "positive float", defaultValue: 5, presets: {}, dependencies: [], costTag: null, affects: ["point-cloud"], locked: null },
   { name: "pc-sample", bin: "shown", group: "point-cloud", type: "float", domain: "positive float", defaultValue: 0, presets: {}, dependencies: [], costTag: null, affects: ["point-cloud"], locked: null },
   { name: "pc-skip-geometric", bin: "shown", group: "point-cloud", type: "bool", domain: "", defaultValue: false, presets: {}, dependencies: [], costTag: null, affects: ["quality","point-cloud"], locked: null },

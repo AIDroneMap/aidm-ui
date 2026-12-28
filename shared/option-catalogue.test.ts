@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { AFFECTS, LOCK_REASONS, OPTION_CATALOGUE, OPTION_GROUPS, PRESET_IDS } from "./option-catalogue.ts";
-import recorded from "../test-support/fixtures/task-api-2.7.0-options.json";
+import recorded from "../test-support/fixtures/task-api-2.9.0-options.json";
 
 /** Section 6.2 of docs/proposals/0001-desktop-class-interface.md: every option the task API offers, placed once, in order. */
 const PLACED: Record<string, string> = {
@@ -38,7 +38,7 @@ test("the 17 options ADR 0012 shows carry the facts the released task API report
     if (entry?.bin !== "shown") continue;
     expect(entry.type, name).toBe(option.type as typeof entry.type);
     expect(entry.domain, name).toEqual(option.domain as typeof entry.domain);
-    expect(String(entry.defaultValue), name).toBe(option.value);
+    if (!entry.machineDefault) expect(String(entry.defaultValue), name).toBe(option.value);
     expect(entry.presets, name).toEqual({});
   }
 });
@@ -64,6 +64,12 @@ test("every shown option has affects tags from the fixed set, each once, in the 
   expect(affects("optimize-disk-space")).toEqual(["disk"]);
   // Section 6.2: crop and boundary also bound the elevation models.
   for (const name of ["crop", "boundary"]) expect(affects(name)).toEqual(expect.arrayContaining(["orthophoto", "surface-model", "ground-model"]));
+});
+
+test("only point cloud quality has ultra-plus, above ultra and with the default unchanged", () => {
+  const quality = OPTION_CATALOGUE.filter((option) => option.bin === "shown" && Array.isArray(option.domain) && option.domain.includes("ultra-plus"));
+  expect(quality).toHaveLength(1);
+  expect(quality[0]).toMatchObject({ name: "pc-quality", domain: ["ultra-plus", "ultra", "high", "medium", "low", "lowest"], defaultValue: "medium" });
 });
 
 test("shown options retain engine defaults and API domains", () => {

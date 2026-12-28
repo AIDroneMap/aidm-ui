@@ -49,6 +49,16 @@ test("an option the catalogue does not know shows its engine name and help", () 
   expect(html).toContain(words["run_start.unexplained"]!.replace("{help}", "Engine help"));
 });
 
+test("Review names each 3D Tiles set and explains a split only when the run may split", () => {
+  const whole = render({ ...view, outputs: ["orthophoto", "3d-tiles-model", "3d-tiles-point-cloud"] });
+  for (const set of ["model", "point-cloud"] as const) expect(whole).toContain(`<li>${words[`run_start.output.3d-tiles-${set}`]}</li>`);
+  const split = render({ ...view, outputs: ["orthophoto", "3d-tiles-point-cloud"], tilesSplit: "point-cloud" });
+  expect(split).not.toContain(`<li>${words["run_start.output.3d-tiles-model"]}</li>`);
+  expect(split).toContain(words["review.tiles_split.point-cloud"]!);
+  expect(render({ ...view, tilesSplit: "none" })).toContain(words["review.tiles_split.none"]!);
+  for (const html of [whole, render(view)]) expect(html).not.toContain("may split this run");
+});
+
 test("a blocked start says why in a notice above the button and changes nothing else", () => {
   const open = render(view);
   const blocked = render({ ...view, blocked: { code: "project_run.image_limit", data: { count: 312, limit: 300 } } });

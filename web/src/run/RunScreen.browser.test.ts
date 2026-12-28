@@ -15,12 +15,13 @@ import { writeStoredZip } from "../../../test-support/stored-zip-writer.ts";
 import { browserPath } from "../controls/browser-path.ts";
 import { startBrowser } from "../controls/browser-start.ts";
 import { findBrowserPage } from "../controls/browser-target.ts";
+import { installAudits } from "../controls/page-audits.ts";
 
 test("the run screen follows a run from queued through its stages to its results, and a failed run to its failing lines", async () => {
   const folder = await mkdtemp(join(tmpdir(), "aidm-run-screen-"));
   const publicFiles = join(folder, "public"), dataFolder = join(folder, "data");
   await mkdir(publicFiles); await mkdir(dataFolder);
-  const build = await Bun.build({ entrypoints: [new URL("../pages/run-browser-fixture.tsx", import.meta.url).pathname], target: "browser", plugins: [{ name: "worker-url", setup(builder) {
+  const build = await Bun.build({ entrypoints: [new URL("./run-screen-browser-fixture.tsx", import.meta.url).pathname], target: "browser", plugins: [{ name: "worker-url", setup(builder) {
     builder.onResolve({ filter: /draco_(wasm_wrapper\.js|decoder\.wasm)\?url$/ }, args => ({ path: args.path, namespace: "decoder-assets" }));
     builder.onLoad({ filter: /.*/, namespace: "decoder-assets" }, args => ({ contents: `export default ${JSON.stringify(`/decoder/${args.path.includes("wrapper") ? "draco_wasm_wrapper.js" : "draco_decoder.wasm"}`)}`, loader: "js" }));
     builder.onResolve({ filter: /maplibre-gl-worker\.mjs\?url$/ }, () => ({ path: "worker-url", namespace: "fixture" }));
@@ -161,6 +162,73 @@ test("the run screen follows a run from queued through its stages to its results
       await evaluate(`document.documentElement.dataset.theme='${theme}';true`);
       expect(await evaluate(`(()=>{const probe=document.createElement('span');probe.style.color='var(--danger)';probe.style.backgroundColor='var(--danger-soft)';document.body.append(probe);const want=getComputedStyle(probe);const mark=getComputedStyle(document.querySelector('.run-failure-lines mark'));const same=mark.color===want.color&&mark.backgroundColor===want.backgroundColor;probe.remove();return same})()`), theme).toBe(true);
     }
+
+    // Cancelled from the keyboard and restarted at once: the new run shows the wait the task API reports, until the new engine writes.
+    const survey = await start("Survey run");
+    engine.setTask(survey.uuid, { statusCode: 20, processingTime: 3000, output: ["[INFO]    Running dataset stage"] });
+    await evaluate(`location.hash='#/runs/${survey.id}';true`);
+    await wait(`document.querySelector('.run-state')?.textContent==='The engine is processing the images'`);
+    await evaluate(`[...document.querySelectorAll('button')].find(el=>el.textContent==='Cancel the run').focus();true`);
+    await press("Enter");
+    await wait(`document.querySelector('.run-state')?.textContent==='Cancelled'`);
+    const waiting = "Waiting for the engine of the last run to end\n";
+    engine.onCommit = task => { Object.assign(task, { statusCode: 20, processingTime: 0, output: [waiting] }); };
+    await evaluate(`[...document.querySelectorAll('button')].find(el=>el.textContent==='Retry').focus();true`);
+    await press("Enter");
+    await wait(`document.querySelector('.run-state')?.textContent==='Waiting for the previous run to stop'`);
+    engine.onCommit = undefined;
+    const restarted = Number(await evaluate(`location.hash.split('/').at(-1)`));
+    expect(restarted).not.toBe(survey.id);
+    expect(h.runs.get(survey.id)?.state).toBe("cancelled");
+    expect(await evaluate(`${text}.includes('This run starts when that one has ended.')`)).toBe(true);
+    expect(await evaluate(`/^Started \\d+ s ago$/.test(document.querySelector('.run-elapsed').textContent)`)).toBe(true);
+
+    // The new engine writes: the wait ends, and its warnings come into view while it works.
+    const tilt = "[WARNING] The cameras of the model lean about 12 degrees to the same side. If the photos look straight down, their heights are probably wrong and have tilted the model.";
+    const left = '[WARNING] <b>photo</b>.tif will not be used: its name ends in .tif, but the file is not a TIFF';
+    const calibration = "[WARNING] No photo is thermal or carries irradiance or calibration coefficients, disabling --radiometric-calibration camera";
+    const unknown = "[WARNING] A <i>warning</i> this interface does not know";
+    const output = [waiting, "[INFO]    Running dataset stage", left, calibration];
+    engine.setTask(survey.uuid, { processingTime: 2000, progress: 10, output });
+    await wait(`document.querySelectorAll('.run-warnings .notice').length===2`);
+    expect(await evaluate(`document.querySelector('.run-state').textContent`)).toBe("The engine is processing the images");
+    engine.setTask(survey.uuid, { statusCode: 40, processingTime: 9000, output: [...output, tilt, unknown], results: new Uint8Array(await readFile(archive)) });
+    await wait(`document.querySelector('.run-results .downloads a')`);
+    expect(await evaluate(`[...document.querySelectorAll('.run-warnings h2')].map(el=>el.textContent)`)).toEqual(["The engine left out some of the photos or videos", "Radiometric calibration was switched off", "The model is probably tilted"]);
+    expect(await evaluate(`[...document.querySelectorAll('.run-warning-lines li')].map(el=>el.textContent)`)).toEqual([left, calibration, tilt]);
+    expect(await evaluate(`document.querySelector('.run-warnings').compareDocumentPosition(document.querySelector('.run-results')) & Node.DOCUMENT_POSITION_FOLLOWING`)).toBeTruthy();
+
+    // From the keyboard, the original log opens with every line as text, the unknown one too.
+    await evaluate(`document.querySelector('.run-warnings button').focus();true`);
+    await press("Enter");
+    await wait(`document.activeElement?.matches('#run-log pre.run-log')`);
+    expect(await evaluate(`document.activeElement.textContent.includes(${JSON.stringify(unknown)})`)).toBe(true);
+    expect(await evaluate(`document.querySelector('.run-log i, .run-warnings b')`)).toBeNull();
+
+    // A refused Windows path is explained in the failure. Every message is readable in both themes and fits a phone.
+    const refused = await start("Refused run");
+    const refusal = "[ERROR] Cannot use project path C:\\Users\\Zoé\\tasks\\0000: it holds 'é', and OpenSfM opens only plain letters in a path on this Windows system. Use a project folder whose whole path has only plain letters (a to z, no accents), digits and common signs, and try again.";
+    engine.setTask(refused.uuid, { statusCode: 30, errorMessage: "Cannot process dataset", output: ["[INFO]    Initializing AIDM 0.5.0", refusal] });
+    await eventually(async () => h.runs.get(refused.id)?.state === "failed");
+    await evaluate(`(${installAudits.toString()})();true`);
+    const backgrounds = new Set<string>();
+    const shown: Array<[number, string]> = [[refused.id, "The engine cannot use its data folder"], [restarted, "The model is probably tilted"]];
+    for (const [id, title] of shown) {
+      await evaluate(`location.hash='#/runs/${id}';true`);
+      await wait(`[...document.querySelectorAll('.run-warnings h2')].some(el=>el.textContent===${JSON.stringify(title)})`);
+      for (const theme of ["light", "dark"]) {
+        await evaluate(`document.documentElement.dataset.theme='${theme}';true`);
+        backgrounds.add(await evaluate(`getComputedStyle(document.querySelector('.run-warnings .notice')).backgroundColor`));
+        for (const width of [360, 1280]) {
+          await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+          expect(await evaluate(`[...document.querySelectorAll('.run-warnings')].flatMap(el=>window.audits.textContrast(el))`), `${title} ${theme}`).toEqual([]);
+          expect(await evaluate(`[...document.querySelectorAll('.run-warnings, .run-warnings *')].filter(el=>el.getBoundingClientRect().right>innerWidth).length`), `${title} ${width}`).toBe(0);
+        }
+      }
+    }
+    // Each theme drew the notice in its own colour, so the checks above saw the real styles.
+    expect(backgrounds.size).toBe(2);
+    expect(await evaluate(`document.querySelectorAll('.run-failure').length`)).toBe(0);
   } finally {
     for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error("test finished")); }
     socket?.close(); await browser?.stop(); await h.stop(); await engine.stop(); await rm(folder, { recursive: true, force: true });

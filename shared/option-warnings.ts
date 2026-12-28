@@ -20,8 +20,8 @@ const MADE_BY: Partial<Record<string, LostOutput>> = {
   odm_orthophoto: "orthophoto", odm_report: "report", odm_postprocess: "viewer-model",
 };
 
-/** Lowest first, as the engine orders its quality choices from the other end. */
-const QUALITY = ["lowest", "low", "medium", "high", "ultra"];
+/** Lowest first, as the engine orders its quality choices from the other end. Only point cloud quality has the last one. */
+const QUALITY = ["lowest", "low", "medium", "high", "ultra", "ultra-plus"];
 
 /** What the rules know besides the values: the engine the run goes to and the photos it takes. */
 export type WarningContext = {

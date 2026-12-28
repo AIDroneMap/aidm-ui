@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readPhotoMetadata } from './metadata';
-import { detailedTiff, jpeg, jpegXl, jpegXlXmp, jpegXmp, png, pngXmp, tiff } from '../../test-support/photo-metadata';
+import { capturedTiff, detailedTiff, jpeg, jpegXl, jpegXlXmp, jpegXmp, png, pngXmp, tiff } from '../../test-support/photo-metadata';
 
 const directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -192,4 +192,41 @@ test('keeps primary image dimensions when a TIFF thumbnail follows it', async ()
   bytes.writeUInt32LE(80, 46); bytes.writeUInt16LE(1, 80);
   bytes.writeUInt16LE(256, 82); bytes.writeUInt16LE(4, 84); bytes.writeUInt32LE(1, 86); bytes.writeUInt32LE(160, 90);
   expect(await readBytes(bytes)).toMatchObject({ width: 640, height: 480, make: 'Acme' });
+});
+
+const ORIGINAL = 36867, DIGITIZED = 36868, OFFSET = 36880, OFFSET_ORIGINAL = 36881, OFFSET_DIGITIZED = 36882, FRACTION = 37520, FRACTION_ORIGINAL = 37521;
+const MORNING = '2026:10:29 09:00:00', NOON = '2026:10:29 12:00:00';
+
+test.each([
+  ['the original time wins', { [ORIGINAL]: MORNING, [DIGITIZED]: NOON }, '2026-10-29T09:00:00'],
+  ['the digitized time stands in for an absent original', { [DIGITIZED]: NOON }, '2026-10-29T12:00:00'],
+  ['a malformed original is not replaced', { [ORIGINAL]: '    :  :     :  :  ', [DIGITIZED]: NOON }, null],
+  ['an empty original is not replaced', { [ORIGINAL]: '', [DIGITIZED]: NOON }, null],
+  ['a malformed digitized time stays unknown', { [DIGITIZED]: '2026:13:29 12:00:00' }, null],
+  ['the original offset goes with the original time', { [ORIGINAL]: MORNING, [DIGITIZED]: NOON, [OFFSET_ORIGINAL]: '+02:00', [OFFSET_DIGITIZED]: '-05:00' }, '2026-10-29T09:00:00+02:00'],
+  ['the digitized offset goes with the digitized time', { [DIGITIZED]: NOON, [OFFSET_ORIGINAL]: '+02:00', [OFFSET_DIGITIZED]: '-05:00' }, '2026-10-29T12:00:00-05:00'],
+  ['an offset of another timestamp is not used', { [ORIGINAL]: MORNING, [OFFSET]: '+01:00', [OFFSET_DIGITIZED]: '-05:00' }, '2026-10-29T09:00:00'],
+  ['a blank offset stays unknown', { [DIGITIZED]: NOON, [OFFSET_DIGITIZED]: '   :  ' }, '2026-10-29T12:00:00'],
+  ['leading zeros stay in the fraction', { [DIGITIZED]: NOON, [FRACTION]: '02', [OFFSET_DIGITIZED]: '+00:00' }, '2026-10-29T12:00:00.02+00:00'],
+  ['a padded fraction is read', { [ORIGINAL]: MORNING, [FRACTION]: ' 007 ' }, '2026-10-29T09:00:00.007'],
+  ['a negative fraction is taken off', { [ORIGINAL]: MORNING, [FRACTION]: '-02', [OFFSET_ORIGINAL]: '+02:00' }, '2026-10-29T08:59:59.980+02:00'],
+  ['a malformed fraction stays unknown', { [ORIGINAL]: MORNING, [FRACTION]: 'x5' }, '2026-10-29T09:00:00'],
+  ['the engine does not read the fraction of the original time', { [ORIGINAL]: MORNING, [FRACTION_ORIGINAL]: '5' }, '2026-10-29T09:00:00'],
+])('capture time: %s', async (_rule, exif, captureTime) => {
+  expect(await readBytes(capturedTiff(exif))).toMatchObject({ make: 'Maker', model: 'Survey', captureTime });
+});
+
+test.each([[DIGITIZED, NOON], [OFFSET_DIGITIZED, '+02:00'], [FRACTION, '12345']])('an unreadable time tag %i leaves the other facts', async (tag, value) => {
+  const bytes = capturedTiff({ [ORIGINAL]: MORNING, [tag]: value }, [12, 45]);
+  const entry = bytes.indexOf(Buffer.from([tag & 0xff, tag >> 8, 2, 0]));
+  for (const [offset, bad] of [[4, 0], [4, 0xffffffff], [8, 0xffffff00]] as const) {
+    const damaged = Buffer.from(bytes); damaged.writeUInt32LE(bad, entry + offset);
+    expect(await readBytes(damaged)).toMatchObject({ captureTime: '2026-10-29T09:00:00', model: 'Survey', latitude: 12, longitude: 45 });
+  }
+});
+
+test.each([
+  [[0, 0], null, null], [[0, 45], 0, 45], [[12, 0], 12, 0], [[-12, -45], -12, -45],
+] as const)('position %j counts as missing only when both axes are zero', async (position, latitude, longitude) => {
+  expect(await readBytes(capturedTiff({}, [...position]))).toMatchObject({ latitude, longitude, model: 'Survey' });
 });

@@ -7,6 +7,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import type { ProjectPhotoFactsView, ProjectPhotoPositionsView } from "../../shared/api-types.ts";
+import { capturedTiff } from "../../test-support/photo-metadata.ts";
 import { openHarness, type Harness } from "../testing/harness.ts";
 
 let harness: Harness;
@@ -180,6 +182,52 @@ test("upgrading a version 6 project reads its existing photos without changing s
     expect(await (await fetch(`${harness.base}/api/projects/${id}/photo-facts`)).json()).toMatchObject({ photoCount: 1, cameras: [{ make: "Maker", model: "Survey", photoCount: 1 }], pendingMetadata: 0 });
   } finally {
     if (legacyOpen) db.close();
+    await harness.stop();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("digitized times join flights and only an exact zero pair counts as a missing position", async () => {
+  const id = await createProject();
+  await upload(id, "a.tif", capturedTiff({ 36867: "2026:10:29 09:00:00", 36881: "+02:00", 37520: "02" }, [0, 45]));
+  await upload(id, "b.tif", capturedTiff({ 36868: "2026:10:29 07:30:00", 36881: "+05:00", 36882: "+00:00", 37520: "02" }, [12, 0]));
+  await upload(id, "c.tif", capturedTiff({ 36868: "2026:10:29 08:00:00", 36882: "+00:00", 37520: "03" }, [0, 0]));
+  await upload(id, "d.tif", capturedTiff({ 36867: "unknown", 36868: "2026:10:29 08:00:00" }));
+  const root = `${harness.base}/api/projects/${id}`;
+  const facts = await (await fetch(root + "/photo-facts")).json() as ProjectPhotoFactsView;
+  expect(facts).toMatchObject({ photoCount: 4, withoutGps: 2, unassignedCount: 1, flightCount: 2 });
+  expect(facts.flights.map(({ first, last, photoCount, clock }) => ({ first, last, photoCount, clock }))).toEqual([
+    { first: "2026-10-29T08:00:00.03+00:00", last: "2026-10-29T08:00:00.03+00:00", photoCount: 1, clock: "offset" },
+    { first: "2026-10-29T09:00:00.02+02:00", last: "2026-10-29T07:30:00.02+00:00", photoCount: 2, clock: "offset" },
+  ]);
+  const { photos } = await (await fetch(root + "/photo-positions")).json() as ProjectPhotoPositionsView;
+  expect(photos.map(photo => [photo.name, photo.latitude, photo.longitude]).sort()).toEqual([["a.tif", 0, 45], ["b.tif", 12, 0], ["c.tif", null, null], ["d.tif", null, null]]);
+});
+
+test("facts read before this rule keep their stored form, flights and choices while a zero pair shows as missing", async () => {
+  await harness.stop();
+  const folder = await mkdtemp(join(tmpdir(), "photo-facts-stored-"));
+  harness = openHarness({ dataFolder: folder });
+  const stored = <T>(work: (db: Database) => T): T => { const db = new Database(join(folder, DATABASE_FILE), { strict: true }); try { return work(db); } finally { db.close(); } };
+  const rows = () => stored(db => db.query("SELECT sha256, reader_kind, facts FROM project_photo_metadata ORDER BY sha256").all());
+  try {
+    const id = await createProject();
+    const root = `/api/projects/${id}`;
+    await upload(id, "first.tif", capturedTiff({ 36867: "2026:10:29 09:00:00" }, [0, 0]));
+    await upload(id, "second.tif", capturedTiff({ 36867: "2026:10:29 09:30:00" }, [0, 45]));
+    const read = async () => await (await fetch(harness.base + root + "/photo-facts")).json() as ProjectPhotoFactsView;
+    const flight = (await read()).flights[0]!;
+    expect((await fetch(`${harness.base}${root}/flights/${flight.id}`, { method: "PUT", body: JSON.stringify({ excluded: true }) })).status).toBe(204);
+    await harness.stop();
+    stored(db => db.run("UPDATE project_photo_metadata SET facts = json_set(facts, '$.latitude', 0, '$.longitude', 0) WHERE json_extract(facts, '$.latitude') IS NULL"));
+    const before = rows();
+    harness = openHarness({ dataFolder: folder });
+    expect(await read()).toMatchObject({ withoutGps: 1, pendingMetadata: 0, flights: [{ id: flight.id, photoCount: 2, excludedPhotoCount: 2 }] });
+    const { photos } = await (await fetch(`${harness.base}${root}/photo-positions`)).json() as ProjectPhotoPositionsView;
+    expect(photos.map(photo => [photo.name, photo.latitude, photo.longitude]).sort()).toEqual([["first.tif", null, null], ["second.tif", 0, 45]]);
+    await harness.stop();
+    expect(rows()).toEqual(before);
+  } finally {
     await harness.stop();
     await rm(folder, { recursive: true, force: true });
   }

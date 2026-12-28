@@ -7,6 +7,7 @@ import type { RunResultsView } from "../../shared/api-types.ts";
 import { downloadArchive } from "../downloads/downloader.ts";
 import type { RunRecord, RunStore } from "../runs/run-store.ts";
 import type { DownloadRequest } from "../downloads/downloader.ts";
+import { tileSetsIn } from "./tile-sets.ts";
 import { entryBody, readArchive, type ArchiveEntry } from "./zip.ts";
 
 const OUTPUTS: Record<string, { path: string; type: string }> = {
@@ -44,7 +45,8 @@ export class ResultArchives {
       }
     }
     if (saved === null) return undefined;
-    return { state: saved.state, archiveSize: saved.archiveSize, outputs: saved.state === "ready" ? Object.entries(OUTPUTS).flatMap(([name, output]) => {
+    const tileSets = saved.state === "ready" ? tileSetsIn(saved.entries) : [];
+    return { state: saved.state, archiveSize: saved.archiveSize, ...(tileSets.length ? { tileSets } : {}), outputs: saved.state === "ready" ? Object.entries(OUTPUTS).flatMap(([name, output]) => {
       const entry = saved.entries.find(entry => entry.name === output.path);
       return entry ? [{ name, size: entry.size }] : [];
     }) : [] };
