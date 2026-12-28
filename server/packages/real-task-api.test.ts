@@ -4,7 +4,7 @@ import { assertCatalogueDrift, assertEditorRows } from "../../test-support/catal
 import { OPTION_CATALOGUE, OPTION_GROUPS } from "../../shared/option-catalogue.ts";
 import type { ReconciledOption } from "../../shared/engine-options.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { dirname, join } from "node:path";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
@@ -391,6 +391,11 @@ real(
     expect(install.status, await install.clone().text()).toBe(202);
     await eventually(async () => h.localEngine.view().state === "ready", 180_000);
     expect(h.localEngine.view().installed).toMatchObject({ packageVersion: version, kind: "native", runtime: null });
+    if (windows) {
+      // Test mode never runs the helper. This shows that a real Windows file system holds the package's own copy where the program runs.
+      const helper = (folder: string[]) => readFileSync(join(dataFolder, ...folder, "helpers", "odm_python.bat"));
+      expect(helper(["engine-data"])).toEqual(helper(["engine-packages", version as string]));
+    }
 
     const engineId = h.engineStore.local()?.id as number;
     const reconciled = await fetch(`${h.base}/api/engines/${engineId}/options`);
