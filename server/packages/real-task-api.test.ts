@@ -78,7 +78,7 @@ function validateChecksum(value: string, label: string): string {
 
 /** Returns the pinned release checksum when set, otherwise reads SHA256SUMS over HTTPS. */
 async function releaseChecksum(
-  pinned: string | undefined = packageSha256,
+  pinned: string | undefined,
   readPublished: () => Promise<string> = publishedChecksum,
 ): Promise<string> {
   if (pinned !== undefined) return validateChecksum(pinned, "AIDM_REAL_TASK_API_ARCHIVE_SHA256");
@@ -145,7 +145,7 @@ async function rewrappedWindowsZip(work: string): Promise<{ path: string; sha256
   const response = await fetch(`${releaseUrl}/${archiveName}`, { redirect: "follow" });
   if (!response.ok) throw new Error(`${archiveName} answered ${response.status}.`);
   const zip = Buffer.from(await response.arrayBuffer());
-  expect(new Bun.CryptoHasher("sha256").update(zip).digest("hex")).toBe(await releaseChecksum());
+  expect(new Bun.CryptoHasher("sha256").update(zip).digest("hex")).toBe(await releaseChecksum(packageSha256));
   const top = archiveName.replace(/\.zip$/, "");
   const unpacked = join(work, "unpacked");
   forEachZipEntry(zip, (name, read) => {
@@ -294,7 +294,7 @@ real(
       }) as typeof fetch;
     } else {
       variant.size = await archiveSize();
-      variant.sha256 = await releaseChecksum();
+      variant.sha256 = await releaseChecksum(packageSha256);
     }
     const assets = modelAcceptance ? await modelAcceptanceAssets(join(scratch, "viewer")) : undefined;
     const manifest = sampleManifest({
