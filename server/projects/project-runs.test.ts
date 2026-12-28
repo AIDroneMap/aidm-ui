@@ -424,6 +424,17 @@ test("the options the engine reads as a request go only when changed, and the fo
   expect(edited.sent.map(option => option.name).sort()).toEqual(recordedOptions.map(option => option.name).filter(name => name !== "no-gpu").sort());
 });
 
+test("Review counts the photos to tell whether a run with 3D Tiles may split", async () => {
+  await upload("one.jpg", Buffer.from("photo one")); await upload("two.jpg", Buffer.from("photo two"));
+  const tiles = { name: "3d-tiles", value: true };
+  const whole = (await sentWith([tiles, { name: "split", value: 2 }])).view;
+  expect(whole.outputs).toEqual(expect.arrayContaining(["3d-tiles-model", "3d-tiles-point-cloud"]));
+  expect(whole).not.toHaveProperty("tilesSplit");
+  const split = (await sentWith([tiles, { name: "split", value: 1 }])).view;
+  expect(split.outputs).toContain("3d-tiles-point-cloud"); expect(split.outputs).not.toContain("3d-tiles-model");
+  expect(split.tilesSplit).toBe("point-cloud");
+});
+
 test("edited review exposes reconciled schema and refuses invalid or unoffered settings", async () => {
   api.options.push({ name: "new-setting", type: "int", domain: "integer: 1 <= x <= 4", value: "2", help: "Engine-only help" });
   const value = await (await review()).json() as RunReviewView;

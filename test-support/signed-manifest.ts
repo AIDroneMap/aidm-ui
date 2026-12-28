@@ -20,7 +20,7 @@ export async function generateSigner(id = "test-key"): Promise<TestSigner> {
 }
 
 /** The sequence of the published built-in release; synthetic updates must follow it. */
-export const BUILTIN_SEQUENCE = 2_007_000;
+export const BUILTIN_SEQUENCE = 2_009_000;
 
 const DIGEST = `sha256:${"ab".repeat(32)}`;
 

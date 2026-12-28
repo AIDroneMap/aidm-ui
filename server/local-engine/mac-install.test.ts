@@ -16,7 +16,7 @@ import { SAMPLE_DATASET } from "../sample/sample-dataset.ts";
 import { eventually, openHarness, type Harness } from "../testing/harness.ts";
 
 const GiB = 1024 ** 3;
-const ENGINE_SIZE = 510_384_603;
+const ENGINE_SIZE = 516_092_083;
 /** The sizes of the real pins, for the tests that download nothing. */
 const REAL_KERNEL_SIZE = 696_573_576;
 const REAL_INIT_SIZE = 69_425_005;

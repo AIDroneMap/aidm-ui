@@ -70,6 +70,7 @@
 }
 
 .downloads h2,
+.tile-sets h2,
 .results-danger h2 {
   font-size: var(--text-lg);
 }
@@ -99,6 +100,20 @@
 .download-size {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+}
+
+.tile-sets ul {
+  margin: 0 0 var(--space-8);
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border-1);
+}
+
+.tile-sets li {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-1);
 }
 
 /* Apart from the rest, with the danger colour on its outline only: the one red button is the one that confirms. */

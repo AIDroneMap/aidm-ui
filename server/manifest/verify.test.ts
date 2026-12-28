@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { base64ToBytes } from "../../shared/base64.ts";
 import { generateSigner, manifestBytes, sampleManifest, signedRelease } from "../../test-support/signed-manifest.ts";
 import { verifyBuiltinManifest } from "./builtin.ts";
 import { ACCEPTED_KEYS } from "./keys.ts";
@@ -106,23 +107,75 @@ describe("verifyManifest", () => {
   });
 });
 
-describe("the built-in published 2.7.0 entry", () => {
+describe("the built-in published 2.9.0 entry", () => {
+  // Exact release bytes from https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0.
+  const MANIFEST_SHA256 = "617c38d158f0e2bbb1f52366f13a0b7253c270fba0c3c53ece607b5e5d43280b";
+  const SIGNATURE_SHA256 = "3933abc371c9496fa9a2766ffa8c82e4dc6fdfbf76156d6965dfed0802a2f32c";
+  const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+
+  async function entry(): Promise<{ bytes: Uint8Array; signature: Uint8Array }> {
+    const bytes = await Bun.file(new URL("./builtin/2.9.0.json", import.meta.url)).bytes();
+    return { bytes, signature: base64ToBytes(await Bun.file(new URL("./builtin/2.9.0.json.sig.b64", import.meta.url)).text()) };
+  }
+
+  test("holds the manifest and the signature of the release, unchanged", async () => {
+    const { bytes, signature } = await entry();
+    expect(sha256(bytes)).toBe(MANIFEST_SHA256);
+    expect(sha256(signature)).toBe(SIGNATURE_SHA256);
+  });
+
   test("verifies against the accepted keys through the same path as a downloaded manifest", async () => {
-    const result = await verifyBuiltinManifest();
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.manifest.packageVersion).toBe("2.7.0");
-    expect(result.manifest.engineVersion).toBe("0.2.0");
-    expect(result.keyId).toBe("api-release-2026");
-    expect(result.manifest.sequence).toBe(2007000);
-    expect(Object.keys(result.manifest.variants)).toEqual(["linux-amd64-cpu", "linux-arm64-cpu", "linux-amd64-gpu"]);
-    for (const variant of Object.values(result.manifest.variants)) expect(variant?.kind).toBe("container");
-    expect(ACCEPTED_KEYS.some((key) => key.id === result.keyId)).toBe(true);
+    const image = "ghcr.io/aidronemap/aidm-api";
+    const downloads = "https://github.com/AIDroneMap/aidm-api/releases/download/v2.9.0";
+    expect(await verifyBuiltinManifest()).toEqual({
+      ok: true,
+      keyId: "api-release-2026",
+      skippedVariants: [],
+      manifest: {
+        schemaVersion: 1,
+        sequence: 2009000,
+        packageVersion: "2.9.0",
+        engineVersion: "0.5.0",
+        minimumUiVersion: "0.1.0",
+        variants: {
+          "linux-amd64-cpu": { kind: "container", image, digest: "sha256:d5868b3c96153291a2e7e5c51fe6f910aef1dd954d43393af6f389f15a2eadb4", size: 579529472, gpu: false, taskApiSocket: true },
+          "linux-arm64-cpu": { kind: "container", image, digest: "sha256:6bfb93827f2b20db432eb16254c53f6e769169183278295a3042c037c3b27f8c", size: 516092083, gpu: false, taskApiSocket: true },
+          "linux-amd64-gpu": { kind: "container", image, digest: "sha256:85f2d7ef77b865e60c6ccb181f79d0b2890b3a2072a3a432562ee1ba6dfcb92d", size: 4019666112, gpu: true, taskApiSocket: true },
+          "windows-x64": { kind: "native", url: `${downloads}/aidm-native-2.9.0-windows-x64.tar.gz`, size: 722224937, sha256: "37a5942a8225f9154d57a96c47f1ce91d25f525e820e486332ddf57f81060395", gpu: false },
+          "windows-x64-cuda": { kind: "native", url: `${downloads}/aidm-native-2.9.0-windows-x64-cuda.tar.gz`, size: 750346358, sha256: "b3a2f1d10a7695fca9a4cb9a0dcf44e384503d25db9e0c8a32f1ad0ad557459a", gpu: true, minimumDriverVersion: "576.57" },
+        },
+      },
+    });
   });
 
   test("does not verify against a key list without its key", async () => {
     const stranger = await generateSigner();
     expect((await verifyBuiltinManifest([stranger.key])).ok).toBe(false);
+    expect((await verifyBuiltinManifest(ACCEPTED_KEYS.filter((key) => key.id !== "api-release-2026"))).ok).toBe(false);
+  });
+
+  test.each([
+    ["a higher sequence", '"sequence": 2009000', '"sequence": 2009001'],
+    ["another image digest", "sha256:d5868b3c", "sha256:d5868b3d"],
+    ["another archive address", "releases/download/v2.9.0/aidm-native-2.9.0-windows-x64.tar.gz", "releases/download/v2.9.1/aidm-native-2.9.0-windows-x64.tar.gz"],
+    ["a lower driver floor", '"minimumDriverVersion": "576.57"', '"minimumDriverVersion": "500.00"'],
+    ["other line endings", "\n", "\r\n"],
+  ])("is refused with %s", async (_, from, to) => {
+    const { bytes, signature } = await entry();
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain(from);
+    const changed = new TextEncoder().encode(text.replaceAll(from, to));
+    expect(await verifyManifest(changed, signature)).toEqual({ ok: false, error: { code: "manifest.signature_invalid", data: {} } });
+  });
+
+  test("is refused with a changed signature, or the signature of another release", async () => {
+    const { bytes, signature } = await entry();
+    const changed = signature.slice();
+    changed[0] = changed[0]! ^ 1;
+    const older = base64ToBytes(await Bun.file(new URL("./builtin/2.7.0.json.sig.b64", import.meta.url)).text());
+    for (const wrong of [changed, older]) {
+      expect(await verifyManifest(bytes, wrong)).toEqual({ ok: false, error: { code: "manifest.signature_invalid", data: {} } });
+    }
   });
 });
 

@@ -3,7 +3,7 @@ import type { SettingsFacts } from "./run-settings.ts";
 import type { ApiError } from "./api-error.ts";
 import type { EngineInfoView, ProjectPhotoFactsView } from "./api-types.ts";
 import type { OptionValue, PresetId } from "./option-catalogue.ts";
-import type { RunOutput, SERVER_OUTPUT_KEYS } from "./run-plan.ts";
+import type { RunOutput, SERVER_OUTPUT_KEYS, TilesSplit } from "./run-plan.ts";
 
 export interface ReviewOption {
   name: string;
@@ -38,6 +38,8 @@ export interface RunReviewView {
   /** Options left at a default the server gives them, which differs from the engine's own (ADR 0012). */
   serverSet: ReviewOption[];
   outputs: RunOutput[];
+  /** Set when 3D Tiles are requested and the engine may split the run. */
+  tilesSplit?: TilesSplit;
   alwaysProduced: Array<(typeof SERVER_OUTPUT_KEYS)[number]>;
   revision: string;
   blocked: ApiError | null;

@@ -184,6 +184,8 @@ export class SampleJob {
       const result = await this.clientFor({ address: engine.address, token: engine.token }).cancelTask(run.taskUuid);
       // The engine may have finished the run while the cancel was on its way, and a finished run never changes.
       const now = this.deps.runs.get(runId);
+      // A poll may also have seen the cancel first, and then the run ended as the operator asked.
+      if (now?.state === "cancelled") return { ok: true, run: this.deps.tracker.view(runId) as RunView };
       if (now === null || isFinished(now.state)) return notCancellable();
       // An engine that no longer knows the task has nothing to stop.
       if (!result.ok && !isTaskNotFound(result.failure)) {
