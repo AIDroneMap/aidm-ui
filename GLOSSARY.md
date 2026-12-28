@@ -139,8 +139,12 @@ One screen of a project's workspace with one purpose: Photos, Settings, Review, 
 _Avoid_: Tab, panel (reserved for a part of a screen)
 
 **Preferences**:
-The application's own settings: port, local network access, container runtime, update check, basemap, data folder, theme. Never the settings of a run.
+The application's own settings: port, local network access, container runtime, update check, trusted cluster addresses, basemap, data folder, theme. Never the settings of a run.
 _Avoid_: Settings (reserved for run settings), configuration
+
+**Trusted cluster address**:
+The address of a cluster that the engine on this computer may send flight photos to. The operator adds it in Preferences, on that computer only.
+_Avoid_: Allowed host, whitelist
 
 **Danger area**:
 The separated part of a screen that holds a destructive action and its confirmation, which names what goes and its size.

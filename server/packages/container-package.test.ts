@@ -96,6 +96,7 @@ const startOptions = {
   cpus: 2,
   engineDataFolder: "/data/engine-data",
   gpu: false,
+  clusterHosts: [],
 };
 
 /** The room an install needs when the runtime's storage and the data folder are on one disk. */
@@ -345,6 +346,23 @@ test("start publishes on the loopback address, mounts the data folder and the co
     args: ["--config", "/etc/aidm-ui/task-api.json"],
   });
 });
+
+for (const id of ["podman", "docker", "apple-container"] as const) {
+  test(`${id} hands the engine the list of cluster addresses, and an empty one as an empty value`, async () => {
+    const { runtime, pkg } = setup({ runtime: new FakeRuntime({ id }) });
+    await pkg.install({});
+    expect((await pkg.start({ ...startOptions, clusterHosts: ["node.example.com:3000", "https://10.0.0.5"] })).ok).toBe(true);
+    expect((await pkg.start({ ...startOptions, clusterHosts: [] })).ok).toBe(true);
+    const given = runtime.starts.map(({ argv }) => argv.slice(argv.indexOf("--env"), argv.indexOf("--env") + 3));
+    // Written with "=", since a bare name would take the value aidm-ui was started with.
+    expect(given.map((flags) => flags.slice(0, 2))).toEqual([
+      ["--env", "AIDM_ALLOWED_CLUSTER_HOSTS=node.example.com:3000,https://10.0.0.5"],
+      ["--env", "AIDM_ALLOWED_CLUSTER_HOSTS="],
+    ]);
+    // The flag stands before the image: after it, it would be an argument of the task API.
+    expect(given.every((flags) => flags[2] === runtime.starts[0]?.spec.image)).toBe(true);
+  });
+}
 
 test("the token is in a private config file and not in anything the runtime is given", async () => {
   const { runtime, pkg, dataFolder } = setup();

@@ -100,8 +100,13 @@ export interface SettingValues {
   "local.forceCpu": boolean;
   /** The graphics card package whose test run failed, by digest. It is not chosen again; a newer digest is tried. */
   "local.gpuCheckFailed": { digest: string; at: string } | null;
-  /** What the running local engine was started with; null when it is not running. Null memory means no cap. */
-  "local.applied": { memoryBytes: number | null; cpus: number | null } | null;
+  /** The cluster addresses the operator trusts with flight photos. The local engine gets them at each start. Written only from this computer. */
+  "local.clusterHosts": string[];
+  /**
+   * What the running local engine was started with; null when it is not running. Null memory means no cap.
+   * `clusterHosts` is absent for an engine that an earlier aidm-ui started, which knew no list.
+   */
+  "local.applied": { memoryBytes: number | null; cpus: number | null; clusterHosts?: string[] } | null;
   /** True once the operator has finished the wizard or chosen the interface only. */
   "wizard.completed": boolean;
   /** How often to look for a newer manifest; null until the operator has answered. */
@@ -131,6 +136,7 @@ const DEFAULTS: SettingValues = {
   "local.enabled": true,
   "local.memoryBytes": null,
   "local.cpus": null,
+  "local.clusterHosts": [],
   "local.applied": null,
   "local.forceCpu": false,
   "local.gpuCheckFailed": null,

@@ -33,7 +33,7 @@ const VARIANT: ContainerVariant = {
   gpu: false,
 };
 const SOCKET_VARIANT: ContainerVariant = { ...VARIANT, taskApiSocket: true };
-const START = { hostPort: 45123, token: "t0ken", memoryBytes: 4 * GiB, cpus: 2, engineDataFolder: "/data/engine-data", gpu: false };
+const START = { hostPort: 45123, token: "t0ken", memoryBytes: 4 * GiB, cpus: 2, engineDataFolder: "/data/engine-data", gpu: false, clusterHosts: [] };
 
 const runtimes: FakeRuntime[] = [];
 const folders: string[] = [];

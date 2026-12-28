@@ -464,6 +464,34 @@ export interface LocalEngineView {
    * when it runs and does not answer (ADR 0006). Null for any other runtime.
    */
   connection: LocalConnectionView | null;
+  clusterHosts: ClusterHostsView;
+}
+
+/** The most cluster addresses the list holds, and the longest one: a name of 253 characters with its scheme and port. */
+export const CLUSTER_HOSTS_MAX = 32;
+export const CLUSTER_HOST_MAX_LENGTH = 270;
+/** The first package whose engine checks the list. An engine before it sends photos to any cluster address a run names. */
+export const CLUSTER_HOSTS_SINCE = "2.9.0";
+
+/** The cluster addresses the local engine may send flight photos to. */
+export interface ClusterHostsView {
+  /** The list the next start gives the engine. */
+  saved: string[];
+  /** The list the running engine was started with. Null when none runs, and when aidm-ui does not know it. */
+  applied: string[] | null;
+  /** "ignores_list": the installed engine is older than CLUSTER_HOSTS_SINCE. */
+  engine: "not_running" | "running" | "ignores_list";
+}
+
+/** GET /api/settings/cluster-hosts, and the answer to POST and DELETE */
+export interface ClusterHostsSettingView extends ClusterHostsView {
+  /** True only for a request from the computer that runs aidm-ui. */
+  editable: boolean;
+}
+
+/** POST /api/settings/cluster-hosts adds one address, DELETE takes one out */
+export interface ClusterHostRequest {
+  host: string;
 }
 
 export interface LocalConnectionView {

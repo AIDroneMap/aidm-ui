@@ -13,6 +13,8 @@ export interface PackageStartOptions {
   cpus: number | null;
   engineDataFolder: string;
   gpu: boolean;
+  /** The cluster addresses the engine may send photos to. Empty: none, whatever the environment of aidm-ui says. */
+  clusterHosts: readonly string[];
 }
 
 export type PackageStatus = { state: "running" | "stopped" | "missing"; exitCode: number | null };

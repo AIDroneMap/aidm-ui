@@ -11,6 +11,7 @@ import { defaultCaps, type Caps } from "../local-engine/caps.ts";
 import { DEFAULT_STOP_TIMEOUT_SECONDS } from "./cli-runtime.ts";
 import {
   asRecord,
+  envArgs,
   fail,
   notInstalled,
   ok,
@@ -94,6 +95,7 @@ export function runArgv(spec: ContainerSpec, defaults: Caps = hostDefaults()): s
     ...(spec.publish === null ? [] : ["-p", `${spec.publish.hostAddress}:${spec.publish.hostPort}:${spec.publish.containerPort}`]),
     ...(spec.publishSocket === undefined ? [] : ["--publish-socket", `${spec.publishSocket.hostPath}:${spec.publishSocket.containerPath}`]),
     ...spec.mounts.flatMap((mount) => ["-v", `${mount.hostPath}:${mount.containerPath}${mount.readOnly ? ":ro" : ""}`]),
+    ...envArgs(spec),
     spec.image,
     ...spec.args,
   ];

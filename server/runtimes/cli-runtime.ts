@@ -3,6 +3,7 @@ import { excerpt } from "../app/diagnosis-log.ts";
 import type { CommandResult, CommandRunner } from "../process/command-runner.ts";
 import {
   asRecord,
+  envArgs,
   fail,
   ok,
   parseJson,
@@ -294,6 +295,7 @@ export function sharedRunArgs(
     ...(options.memoryCap && spec.memoryBytes !== null ? ["--memory", `${spec.memoryBytes}b`] : []),
     ...(options.cpuCap && spec.cpus !== null ? ["--cpus", String(spec.cpus)] : []),
     ...(spec.platform === null ? [] : ["--platform", spec.platform]),
+    ...envArgs(spec),
     ...(spec.gpu ? options.gpuFlags : []),
     spec.image,
     ...spec.args,

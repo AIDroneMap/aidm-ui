@@ -1,4 +1,5 @@
 import { BasemapSettings } from "../basemap/BasemapSettings.tsx";
+import { ClusterHosts } from "../preferences/ClusterHosts.tsx";
 import { ThemePreference } from "../preferences/ThemePreference.tsx";
 import { Toggle } from "../controls/Toggle.tsx";
 import { Button } from "../controls/Button.tsx";
@@ -560,6 +561,7 @@ export function PreferencesPage({
       onDatasetDelete={() => void changeDataset("delete", "deleted", () => api<SampleDatasetFileView>("DELETE", "/api/sample/dataset"))}
       onDatasetImport={(file) => void changeDataset("import", "imported", () => upload<SampleDatasetFileView>("/api/sample/dataset", file))}
     />
+    <ClusterHosts onAuthRequired={onAuthRequired} />
     <ThemePreference />
     <BasemapSettings onAuthRequired={onAuthRequired} />
   </div>);

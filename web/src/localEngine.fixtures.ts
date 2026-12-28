@@ -29,6 +29,7 @@ export const fresh: LocalEngineView = {
   restarts: null,
   update: { available: null, previous: null, blockedBy: null, applying: null },
   connection: null,
+  clusterHosts: { saved: [], applied: null, engine: "not_running" },
 };
 
 /** Test data: the install of the engine alone, as on Linux. */

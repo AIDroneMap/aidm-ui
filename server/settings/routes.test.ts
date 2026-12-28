@@ -3,8 +3,8 @@ import { networkInterfaces } from "node:os";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PASSPHRASE_MIN_LENGTH, type SettingsView } from "../../shared/api-types.ts";
-import { eventually, openHarness, type Harness } from "../testing/harness.ts";
+import { CLUSTER_HOSTS_MAX, PASSPHRASE_MIN_LENGTH, type ClusterHostsSettingView, type LocalEngineView, type SettingsView } from "../../shared/api-types.ts";
+import { eventually, lanTest, openHarness, type Harness } from "../testing/harness.ts";
 
 let harness: Harness | undefined;
 
@@ -220,4 +220,93 @@ test("a passphrase longer than 1024 characters is an invalid body and nothing ch
   expect(response.status).toBe(400);
   expect(await response.json()).toEqual({ error: { code: "api.invalid_body", data: {} } });
   expect(harness.settings.get("lan.enabled")).toBe(false);
+});
+
+const CLUSTER = "/api/settings/cluster-hosts";
+
+function clusterRequest(base: string, method: "GET" | "POST" | "DELETE", host?: unknown, headers: Record<string, string> = {}): Promise<Response> {
+  return fetch(`${base}${CLUSTER}`, { method, headers, body: host === undefined ? undefined : JSON.stringify({ host }) });
+}
+
+test("the list of cluster addresses starts empty, takes and drops one address at a time, and survives reopening the database", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "aidm-cluster-"));
+  try {
+    harness = openHarness({ dataFolder: folder });
+    expect(await (await clusterRequest(harness.base, "GET")).json()).toEqual({ saved: [], applied: null, engine: "not_running", editable: true });
+    expect(((await (await clusterRequest(harness.base, "POST", "First.example.com:3000/")).json()) as ClusterHostsSettingView).saved).toEqual(["first.example.com:3000"]);
+    await clusterRequest(harness.base, "POST", "https://10.0.0.5");
+    // The same address again is one entry.
+    expect(((await (await clusterRequest(harness.base, "POST", "first.example.com:3000")).json()) as ClusterHostsSettingView).saved).toEqual(["first.example.com:3000", "https://10.0.0.5"]);
+    await harness.stop();
+    harness = openHarness({ dataFolder: folder });
+    const removed = await clusterRequest(harness.base, "DELETE", "first.example.com:3000");
+    expect(((await removed.json()) as ClusterHostsSettingView).saved).toEqual(["https://10.0.0.5"]);
+    expect((await clusterRequest(harness.base, "DELETE", "never.example.com")).status).toBe(200);
+  } finally {
+    await harness?.stop();
+    harness = undefined;
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("a refused cluster address is not saved, answered back or logged, and the list has a limit", async () => {
+  harness = openHarness();
+  for (const [host, code] of [
+    ["http://user:fake-for-tests-7q2@node.example.com:3000", "preferences.cluster_credentials"],
+    ["http://node.example.com:3000/?token=fake-for-tests-7q2", "preferences.cluster_extra_parts"],
+    ["node.example.com:fake-for-tests-7q2", "preferences.cluster_port_invalid"],
+    ["https://fake-for-tests-7q2.example.com:3000", "preferences.cluster_scheme_port"],
+    ["fake-for-tests-7q2\r\nnode.example.com", "preferences.cluster_address_invalid"],
+    [["fake-for-tests-7q2.example.com"], "api.invalid_body"],
+    [null, "api.invalid_body"],
+  ] as const) {
+    const refused = await clusterRequest(harness.base, "POST", host);
+    expect(refused.status).toBe(400);
+    const text = await refused.text();
+    expect((JSON.parse(text) as { error: { code: string } }).error.code).toBe(code);
+    expect(text).not.toContain("fake-for-tests-7q2");
+  }
+  expect(harness.logs.join("\n")).not.toContain("fake-for-tests-7q2");
+
+  for (let index = 0; index < CLUSTER_HOSTS_MAX; index++) {
+    expect((await clusterRequest(harness.base, "POST", `node-${index}.example.com:3000`)).status).toBe(200);
+  }
+  const over = await clusterRequest(harness.base, "POST", "one-more.example.com:3000");
+  expect(over.status).toBe(400);
+  expect(await over.json()).toEqual({ error: { code: "preferences.cluster_too_many", data: { max: CLUSTER_HOSTS_MAX } } });
+  expect(((await (await clusterRequest(harness.base, "GET")).json()) as ClusterHostsSettingView).saved).toHaveLength(CLUSTER_HOSTS_MAX);
+});
+
+lanTest("a device on the network cannot change the list of cluster addresses, even when it is signed in", async (address) => {
+  harness = openHarness({ hostname: "0.0.0.0" });
+  await put(harness, "/api/settings/lan", { enabled: true, passphrase: "fake-for-tests-lan1" });
+  await clusterRequest(harness.base, "POST", "kept.example.com:3000");
+  const remote = `http://${address}:${harness.port}`;
+  const login = await fetch(`${remote}/api/auth/login`, { method: "POST", body: JSON.stringify({ passphrase: "fake-for-tests-lan1" }) });
+  expect(login.status).toBe(204);
+  const cookie = (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+
+  // The session is good: it reads the list, and is told that it cannot change it.
+  const read = await clusterRequest(remote, "GET", undefined, { cookie });
+  expect(await read.json()).toMatchObject({ saved: ["kept.example.com:3000"], editable: false });
+  for (const claimed of [{}, { "x-forwarded-for": "127.0.0.1" }] as Array<Record<string, string>>) {
+    for (const [method, host] of [["POST", "other.example.com:3000"], ["DELETE", "kept.example.com:3000"], ["POST", "not an address"]] as const) {
+      const refused = await clusterRequest(remote, method, host, { cookie, ...claimed });
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual({ error: { code: "preferences.cluster_local_only", data: {} } });
+    }
+  }
+  // Without a session it does not even see the list.
+  expect((await clusterRequest(remote, "GET")).status).toBe(401);
+  expect((await clusterRequest(remote, "POST", "other.example.com:3000")).status).toBe(401);
+  const local = (await (await fetch(`${harness.base}/api/local-engine`)).json()) as LocalEngineView;
+  expect(local.clusterHosts.saved).toEqual(["kept.example.com:3000"]);
+});
+
+test("a page of another site cannot change the list of cluster addresses through the operator's browser", async () => {
+  harness = openHarness();
+  for (const headers of [{ origin: "http://evil.example.com" }, { host: "evil.example.com" }] as Array<Record<string, string>>) {
+    expect((await clusterRequest(harness.base, "POST", "other.example.com:3000", headers)).status).toBe(403);
+  }
+  expect(((await (await clusterRequest(harness.base, "GET")).json()) as ClusterHostsSettingView).saved).toEqual([]);
 });
