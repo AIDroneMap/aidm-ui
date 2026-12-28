@@ -13,7 +13,7 @@ let fake: FakeTaskApi;
 const folders: string[] = [];
 afterEach(async () => { await h?.stop(); await fake?.stop(); for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true }); });
 
-async function completedRun(dataFolder?: string, runClientFor?: (endpoint: EngineEndpoint) => TaskClient) {
+async function completedRun(dataFolder?: string, runClientFor?: (endpoint: EngineEndpoint) => TaskClient, extra: Array<{ name: string; data: Uint8Array }> = []) {
   fake = new FakeTaskApi(); await fake.start();
   h = openHarness({ runPollMs: 20, dataFolder, runClientFor });
   const engine = h.engineStore.addRemote({ name: "Field", address: fake.address, token: fake.token });
@@ -26,6 +26,7 @@ async function completedRun(dataFolder?: string, runClientFor?: (endpoint: Engin
     { name: "odm_orthophoto/odm_orthophoto.tif", data: new TextEncoder().encode("tiff bytes") },
     { name: "odm_texturing/odm_textured_model_geo.glb", data: new TextEncoder().encode("glb bytes") },
     { name: "orthophoto_tiles/16/16020/42443.png", data: new Uint8Array([137, 80, 78, 71]) },
+    ...extra,
   ]);
   const bytes = new Uint8Array(await Bun.file(archive).arrayBuffer());
   fake.setTask(task.value.uuid, { statusCode: 40, processingTime: 100, output: ["Finished"], results: bytes });
@@ -65,6 +66,26 @@ test("completion saves results before downloads, serves outputs and tiles locall
   expect(h.tracker.log(run.id, 0).lines).toEqual(["Finished"]);
   expect(fake.requests.some(request => request.path === "/task/remove")).toBe(false);
   expect((await fetch(`${h.base}/api/runs/${run.id}/outputs/glb`)).status).toBe(409);
+});
+
+test("the run names the 3D Tiles sets its archive holds and the archive download still carries them", async () => {
+  const text = (value: string) => new TextEncoder().encode(value);
+  const { run, bytes } = await completedRun(undefined, undefined, [
+    { name: "3d_tiles/pointcloud/tileset.json", data: text("{}") },
+    { name: "3d_tiles/pointcloud/0-0-0-0.pnts", data: text("points") },
+    { name: "3d_tiles/model/tileset.json", data: text("") },
+  ]);
+  h.tracker.follow(run.id);
+  await eventually(async () => (await view(run.id)).resultsAvailable);
+  const results = (await view(run.id)).results!;
+  expect(results.tileSets).toEqual([
+    { name: "model", folder: "3d_tiles/model", complete: false },
+    { name: "point-cloud", folder: "3d_tiles/pointcloud", complete: true },
+  ]);
+  expect(results.outputs.map(output => output.name)).toEqual(["orthophoto", "glb"]);
+  expect(new Uint8Array(await (await fetch(`${h.base}/api/runs/${run.id}/results`)).arrayBuffer())).toEqual(bytes);
+  expect((await fetch(`${h.base}/api/runs/${run.id}/results`, { method: "DELETE" })).status).toBe(200);
+  expect((await view(run.id)).results).not.toHaveProperty("tileSets");
 });
 
 test("a missing local archive is reported unavailable and can be fetched again", async () => {

@@ -149,10 +149,20 @@ export interface RunDownloadView {
   lastRetry: ApiError | null;
 }
 
+/** One set of 3D Tiles found in a run's archive. A set the engine did not finish is not complete. */
+export interface TileSetView {
+  name: "model" | "point-cloud";
+  /** The set's folder inside the archive. */
+  folder: string;
+  complete: boolean;
+}
+
 export interface RunResultsView {
   state: "fetching" | "ready" | "failed" | "deleted";
   archiveSize: number | null;
   outputs: Array<{ name: string; size: number }>;
+  /** Absent when the archive holds no 3D Tiles. */
+  tileSets?: TileSetView[];
 }
 
 export interface RunView {
