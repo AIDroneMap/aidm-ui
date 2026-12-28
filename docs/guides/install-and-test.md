@@ -8,16 +8,16 @@ A pilot's normal installation should be a download, an app to open, and the setu
 
 Open the [releases page](https://github.com/AIDroneMap/aidm-ui/releases) and follow the install steps of the newest release.
 
-On 28 December 2026 the newest release is [AIDM UI 0.2.1](https://github.com/AIDroneMap/aidm-ui/releases/tag/v0.2.1). It offers task API 2.7.0 with engine 0.2.0 at first setup, and it installs no engine on Windows. The rest of this guide describes the unreleased build on `main`, which offers task API 2.9.0 with engine 0.5.0. Use a [test download](#get-a-test-download-between-releases) to follow it before the next release.
+This guide describes AIDM UI 0.3.0. It offers task API 2.9.0 with engine 0.5.0 at first setup, on Windows 11, Linux and Apple silicon.
 
-On Linux and Mac, version 0.2.1 can also find the 2.9.0 package with **Look for a newer engine now**. It then lacks the trusted cluster list and the new messages described below, and no recorded test covers that pair.
+Version 0.2.1 offers task API 2.7.0 with engine 0.2.0 and installs no engine on Windows. On Linux and Mac it can also find the 2.9.0 package with **Look for a newer engine now**. It then lacks the trusted cluster list and the new messages described below, and no recorded test covers that pair. Install 0.3.0 first, then update the engine.
 
 | Computer | File | How to open it |
 | --- | --- | --- |
 | Apple silicon Mac | `aidm-ui-<version>-mac-apple-silicon.dmg` | Open the disk image, drag AIDM UI onto Applications, and open it from there |
 | Linux x86-64 | `aidm-ui-<version>-linux-x64` | Allow the file to run as a program in the file manager, then run it |
 | Linux arm64 | `aidm-ui-<version>-linux-arm64` | Allow the file to run as a program in the file manager, then run it |
-| Windows x64 | `aidm-ui-<version>-windows-x64.exe` | Open it. Version 0.2.1 works only with an engine on another computer |
+| Windows x64 | `aidm-ui-<version>-windows-x64.exe` | Open it. On Windows 11, the setup screens check the computer, install the engine and offer the sample job |
 
 The release notes say whether the Mac app is signed by its developer. When it is not, macOS refuses to open it the first time. Choose **Done**, then open System Settings, **Privacy & Security**, and choose **Open Anyway** next to the line about AIDM UI. macOS asks for this once.
 
@@ -53,7 +53,7 @@ The local engine needs Windows 11 on x86-64 with AVX2, Linux on x86-64-v3 or ARM
 
 ### Use the released engine on this computer
 
-The built-in offer on `main` is the signed [API 2.9.0](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0) package with engine 0.5.0 and manifest sequence 2009000. A new installation gets it without a release check.
+The built-in offer is the signed [API 2.9.0](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0) package with engine 0.5.0 and manifest sequence 2009000. A new installation gets it without a release check.
 
 1. Complete the setup wizard's computer check and choose **Install on this computer**.
 2. Check the offer before you approve the download. It must show 2.9.0 or a later released package. **Runs on** names the package, as the table below explains. Record what your installation offers.
@@ -68,7 +68,7 @@ The built-in offer on `main` is the signed [API 2.9.0](https://github.com/AIDron
 
 To keep the engine off the card, choose **Use the processor only** under **Advanced** in **Engines**. The choice applies at the next install or start.
 
-Signature, compatibility or installation errors are failures to investigate, not checks to bypass. The [milestone record](../milestones/0003-desktop-class-interface.md) names what was exercised on each platform with engine 0.2.0. With engine 0.5.0, a [new installation, the sample job, an update and the way back](https://github.com/AIDroneMap/aidm-ui/pull/208#issuecomment-8142543364) passed on Linux x86-64 with the processor package. The graphics card, Apple silicon and Windows packages of 2.9.0 have no such record yet.
+Signature, compatibility or installation errors are failures to investigate, not checks to bypass. The [milestone record](../milestones/0004-windows-local-engine.md) names what was exercised on each platform with engine 0.5.0. A [new installation, the sample job, an update and the way back](https://github.com/AIDroneMap/aidm-ui/pull/208#issuecomment-8142543364) passed on Linux x86-64 with the processor package. A [new installation and the sample job](https://github.com/AIDroneMap/aidm-ui/pull/218#issuecomment-8161606396) passed on Windows Server 2025 with the processor package and with the CUDA package. Windows 11 itself, Apple silicon, Linux arm64 and a graphics card on Linux have no such record yet.
 
 ### Update an engine that is already installed
 
@@ -112,7 +112,7 @@ The list needs task API 2.9.0 or later. An earlier engine ignores it and can sen
 3. Wait for the run to finish **and for the result downloads to become available**. An engine finishing does not mean the server has finished saving its archive.
 4. Download the archive and an individual output. Check that the ZIP opens and its files are present. Open the orthophoto in a program that reads GeoTIFF, if available.
 5. Open the project's **Results**. It opens on the latest run with results. Check the two viewer tiles and their sizes, and the downloads with the whole archive first.
-6. Choose **Open the map**. The sample asks for tiles, so the orthophoto and the surface model are layers. Pan and zoom, try the layers, and go back with the toolbar. A run with an orthophoto but no tiles also opens on the map.
+6. Choose **Open the map**. The sample asks for tiles. On Linux, the orthophoto and the surface model are layers. On Windows, engine 0.5.0 [leaves the tile folders empty](https://github.com/AIDroneMap/aidm/issues/347), so expect the orthophoto alone. The map reads it from its GeoTIFF, and the surface model is a download only. Pan and zoom, try the layers that are there, and go back with the toolbar.
 7. Choose **Open the 3D model** if a GLB was produced. It opens seen from the south, filling most of the view. Orbit and zoom, then choose **Reset view**. Leave the basemap off to check that the viewers need no external tile service.
 
 Do not expect every preset to produce every output. The interface should show the files the engine actually made, or explain that a viewer is unavailable.
@@ -157,7 +157,7 @@ To test an engine on another physical computer, repeat a project run with that e
 
 ## What engine 0.5.0 changes
 
-This section covers an update from an older engine. The engine facts come from the releases of [engine 0.4.0](https://github.com/AIDroneMap/aidm/releases/tag/v0.4.0), [engine 0.5.0](https://github.com/AIDroneMap/aidm/releases/tag/v0.5.0) and [task API 2.9.0](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0), read on 28 December 2026. The screens are those of the unreleased build on `main`.
+This section covers an update from an older engine. The engine facts come from the releases of [engine 0.4.0](https://github.com/AIDroneMap/aidm/releases/tag/v0.4.0), [engine 0.5.0](https://github.com/AIDroneMap/aidm/releases/tag/v0.5.0) and [task API 2.9.0](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0), read on 28 December 2026. The screens are those of AIDM UI 0.3.0.
 
 ### Photos, positions and capture times
 
