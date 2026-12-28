@@ -1,5 +1,6 @@
 import type { ApiError } from "./api-error.ts";
 import type { RunFailureView, RunStageView } from "./run-stages.ts";
+import type { RunWarningView } from "./run-warnings.ts";
 
 // Shapes of the JSON the server and the interface exchange.
 
@@ -192,6 +193,10 @@ export interface RunView {
   processingTime?: number | null;
   /** The engine's stages in order, each with its state and when aidm-ui saw it start. */
   stages?: RunStageView[];
+  /** What the engine reported in its latest start that changes how to use the results, or why it refused the photos. */
+  warnings?: RunWarningView[];
+  /** True while the engine reports that this run waits for the engine of the attempt before it to end. */
+  engineWait?: boolean;
   /** Where a failed run stopped, and which lines of its log show it. Null unless the run failed. */
   failure?: RunFailureView | null;
 }

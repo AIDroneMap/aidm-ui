@@ -14,7 +14,7 @@ import { t } from "../i18n/translate.ts";
 export function RunStages({ run, level }: { run: RunView; level: 2 | 3 }) {
   const stages = run.stages ?? [];
   const Heading = level === 2 ? "h2" : "h3";
-  const percent = run.state === "processing" && run.progress !== null ? Math.round(run.progress) : null;
+  const percent = run.state === "processing" && !run.engineWait && run.progress !== null ? Math.round(run.progress) : null;
   const items: Stage[] = stages.map((stage) => {
     const name = t(`run.stage.${stage.name}.name`);
     const running = stage.state === "running";

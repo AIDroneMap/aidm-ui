@@ -12,6 +12,7 @@ import { RunHeader } from "../run/RunHeader.tsx";
 import { RunLog } from "../run/RunLog.tsx";
 import { RunScreenResults } from "../run/RunScreenResults.tsx";
 import { RunStages } from "../run/RunStages.tsx";
+import { isRefusal, RunWarnings } from "../run/RunWarnings.tsx";
 import type { RunView } from "../../../shared/api-types.ts";
 import "../run/run.css";
 
@@ -38,8 +39,9 @@ export interface RunProgressProps {
 
 /**
  * The run screen, for every run, the sample job included. The band that
- * matters for the run's state comes first: the failure of a failed run, the
- * results of a finished one, then the stages, then the log, folded.
+ * matters for the run's state comes first: the failure of a failed run, what
+ * the engine warned of, the results of a finished run, then the stages, then
+ * the log, folded.
  */
 export function RunProgress({
   run: incomingRun,
@@ -61,6 +63,7 @@ export function RunProgress({
   const finished = isFinished(run);
   const band = level === 1 ? 2 : 3;
   const held = { lines, count: lineCount ?? lines.length };
+  const warnings = run.warnings ?? [];
   const showLog = () => {
     setLogOpen(true);
     // After the log opens, its panel takes the focus so the keyboard and a screen reader land there.
@@ -73,6 +76,7 @@ export function RunProgress({
       {connectionLost && !finished && <Notice tone="warn"><p>{t("run.live_paused")}</p></Notice>}
       {run.restarted && <Notice tone="warn"><p>{t("run.restarted")}</p></Notice>}
       {run.state === "engine_unreachable" && <Notice tone="warn"><p>{t("run.screen.unreachable")}</p></Notice>}
+      {run.engineWait && <Notice><p>{t("run.screen.engine_wait")}</p></Notice>}
       {failure && <ErrorMessage failure={failure} />}
 
       {run.state === "failed" ? (
@@ -83,6 +87,10 @@ export function RunProgress({
           {run.problem && <ErrorMessage failure={new ApiFailure(0, run.problem.code, run.problem.data)} />}
         </>
       )}
+
+      {run.state === "failed"
+        ? <RunWarnings warnings={warnings.filter((warning) => !isRefusal(warning))} level={band} />
+        : <RunWarnings warnings={warnings} level={band} onShowLog={showLog} />}
 
       {run.state === "completed" && <RunScreenResults run={run} onChange={setRun} />}
 

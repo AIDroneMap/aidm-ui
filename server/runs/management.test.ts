@@ -396,3 +396,158 @@ test("an application restart keeps the engine task of an unconfirmed restart", a
     expect(api.requests.some(request => request.path === "/task/remove")).toBe(false);
   } finally { await h.stop(); await rm(folder, { recursive: true, force: true }); }
 });
+
+// What task API 2.9.0 writes, line end included, while a restarted task waits for the engine of its last attempt (libs/Task.js).
+const WAIT = "Waiting for the engine of the last run to end\n";
+const TILT = "[WARNING] The cameras of the model lean about 12 degrees to the same side. If the photos look straight down, their heights are probably wrong and have tilted the model.";
+const SKIPPED = "[WARNING] photo.tif will not be used: its name ends in .tif, but the file is not a TIFF";
+const runView = async (id: number) => await (await send("GET", `/api/runs/${id}`)).json() as RunView;
+const cancel = async (id: number) => await send("POST", `/api/runs/${id}/cancel`);
+const retry = async (id: number) => {
+  const response = await send("POST", `/api/runs/${id}/retry`);
+  expect(response.status).toBe(202);
+  return (await response.json() as RunView).id;
+};
+/** Starts a restarted task the way API 2.9.0 does when the engine of the cancelled run has not ended. */
+const waitForLastEngine = () => { api.onCommit = task => { Object.assign(task, { statusCode: 20, processingTime: 0, output: [WAIT] }); }; };
+
+test("an immediate restart shows the reported wait until the new engine writes, and the cancelled run stays as it was", async () => {
+  const original = await initial();
+  api.setTask(original.taskUuid!, { statusCode: 20, processingTime: 4000, output: ["[INFO]    Running dataset stage", TILT] });
+  await eventually(async () => (await runView(original.id)).warnings?.length === 1);
+  expect((await cancel(original.id)).status).toBe(200);
+  const before = await runView(original.id);
+  expect(before.state).toBe("cancelled");
+  waitForLastEngine();
+  const next = await retry(original.id);
+  await eventually(async () => (await runView(next)).engineWait === true);
+  expect(await runView(next)).toMatchObject({ state: "processing", warnings: [], restarted: false });
+  expect(h.tracker.log(next, 0).lines).toEqual([WAIT.replace("\n", " ")]);
+
+  // The engine's computer drops off the network and comes back while the task still waits.
+  await api.stop();
+  await eventually(async () => (await runView(next)).state === "engine_unreachable");
+  expect((await runView(next)).engineWait).toBe(false);
+  await api.restart();
+  await eventually(async () => (await runView(next)).engineWait === true);
+
+  api.setTask(original.taskUuid!, { processingTime: 3000, output: [WAIT, "[INFO]    Running dataset stage", SKIPPED] });
+  await eventually(async () => (await runView(next)).engineWait === false);
+  await eventually(async () => (await runView(next)).warnings?.[0]?.code === "run.warning.inputs_left_out");
+  api.setTask(original.taskUuid!, { statusCode: 30, errorMessage: "Cannot process dataset" });
+  await eventually(async () => (await runView(next)).state === "failed");
+  expect(await runView(original.id)).toEqual(before);
+  expect(h.tracker.log(original.id, 0).lines).toEqual(["[INFO]    Running dataset stage", TILT]);
+  expect(api.uploads).toHaveLength(1);
+});
+
+test("the reported wait outlives a restart of aidm-ui, and a run cancelled while it waits stays cancelled", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "aidm-engine-wait-"));
+  try {
+    await h.stop(); h = openHarness({ dataFolder: folder, runPollMs: 10 });
+    project = h.ctx.projects.create("Field", "").id; engine = h.engineStore.addRemote({ name: "Engine", address: api.address, token: api.token }).id;
+    const original = await initial();
+    await cancel(original.id);
+    waitForLastEngine();
+    const next = await retry(original.id);
+    await eventually(async () => (await runView(next)).engineWait === true);
+    await h.stop(); h = openHarness({ dataFolder: folder, runPollMs: 10 });
+    expect((await runView(next)).engineWait).toBe(true);
+    expect((await cancel(next)).status).toBe(200);
+    await Bun.sleep(50);
+    for (const id of [original.id, next]) expect(await runView(id)).toMatchObject({ state: "cancelled", engineWait: false, resultsAvailable: false });
+  } finally { await h.stop(); await rm(folder, { recursive: true, force: true }); }
+});
+
+test("a restart whose last engine cannot be ended fails with the API's reason and no wait", async () => {
+  const original = await initial();
+  await cancel(original.id);
+  waitForLastEngine();
+  const next = await retry(original.id);
+  await eventually(async () => (await runView(next)).engineWait === true);
+  api.setTask(original.taskUuid!, { statusCode: 30, errorMessage: "Could not start process (the engine of the last run is still there)" });
+  await eventually(async () => (await runView(next)).state === "failed");
+  expect(await runView(next)).toMatchObject({ engineWait: false, engineMessage: "Could not start process (the engine of the last run is still there)" });
+});
+
+test("a poll that sees the cancel before its answer arrives does not turn it into an error", async () => {
+  await h.stop();
+  class SlowAnswer extends TaskClient {
+    override async cancelTask(uuid: string, signal?: AbortSignal) {
+      const result = await super.cancelTask(uuid, signal);
+      await eventually(async () => h.runs.latestForProject(project)?.state === "cancelled");
+      return result;
+    }
+  }
+  h = openHarness({ runPollMs: 10, runClientFor: endpoint => new SlowAnswer(endpoint) });
+  project = h.ctx.projects.create("Field", "").id; engine = h.engineStore.addRemote({ name: "Engine", address: api.address, token: api.token }).id;
+  const original = await initial();
+  const response = await cancel(original.id);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ state: "cancelled", problem: null });
+});
+
+test("a cancelled rerun never takes the archive of the run before it, and an unfinished archive is recovered by a later try", async () => {
+  const original = await initial();
+  const pack = async (text: string) => {
+    const fixture = join(h.dataFolder, "archive.zip");
+    writeStoredZip(fixture, [{ name: "odm_report/report.pdf", data: Buffer.from(text) }]);
+    return new Uint8Array(await readFile(fixture));
+  };
+  const first = await pack("first report"), second = await pack("second report");
+  api.setTask(original.taskUuid!, { statusCode: 40, results: first });
+  await eventually(async () => (await runView(original.id)).resultsAvailable);
+  const body = { engineId: engine, preset: "custom", sourceRunId: original.id };
+  const review = await (await send("POST", `/api/projects/${project}/run-review`, body)).json() as RunReviewView;
+  // Until a run builds its own archive, the engine still serves the last one.
+  api.onCommit = task => { Object.assign(task, { statusCode: 20, processingTime: 0, results: first }); };
+  const rerun = await (await send("POST", `/api/projects/${project}/runs`, { ...body, name: "Rerun", revision: review.revision })).json() as RunView;
+  await eventually(async () => (await runView(rerun.id)).state === "processing");
+  expect((await cancel(rerun.id)).status).toBe(200);
+  expect(await runView(rerun.id)).toMatchObject({ state: "cancelled", resultsAvailable: false });
+  expect((await send("POST", `/api/runs/${rerun.id}/results`)).status).toBe(409);
+  expect((await send("GET", `/api/runs/${rerun.id}/results`)).status).toBe(409);
+
+  api.onCommit = undefined;
+  const next = await retry(rerun.id);
+  await eventually(async () => h.runs.get(next)?.state === "queued");
+  // The API answers "Asset not ready" while an archive is not whole.
+  api.setTask(original.taskUuid!, { statusCode: 40, results: null });
+  await eventually(async () => (await runView(next)).results?.state === "failed");
+  expect((await runView(next)).resultsAvailable).toBe(false);
+  expect((await send("GET", `/api/runs/${next}/outputs/report`)).status).toBe(409);
+  api.setTask(original.taskUuid!, { results: second });
+  expect((await send("POST", `/api/runs/${next}/results`)).status).toBe(202);
+  await eventually(async () => (await runView(next)).resultsAvailable);
+  expect(await (await send("GET", `/api/runs/${next}/outputs/report`)).text()).toBe("second report");
+  expect(await (await send("GET", `/api/runs/${original.id}/outputs/report`)).text()).toBe("first report");
+});
+
+test("a cancelled linked run restarts its own task, shows the wait, and a lost task drops the old warnings", async () => {
+  const source = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(null, { headers: { "content-type": "application/zip", "content-length": "10" } }) });
+  try {
+    const url = `http://127.0.0.1:${source.port}/flight.zip`;
+    expect((await send("PUT", `/api/projects/${project}/link`, { url })).status).toBe(200);
+    const review = await (await send("GET", `/api/projects/${project}/run-review?engineId=${engine}&preset=quick-map`)).json() as RunReviewView;
+    const run = await (await send("POST", `/api/projects/${project}/runs`, { engineId: engine, preset: "quick-map", name: "Linked", revision: review.revision })).json() as RunView;
+    await eventually(async () => h.runs.get(run.id)?.state === "queued");
+    const uuid = h.runs.get(run.id)!.taskUuid!;
+    expect((await cancel(run.id)).status).toBe(200);
+    waitForLastEngine();
+    const next = await retry(run.id);
+    await eventually(async () => (await runView(next)).engineWait === true);
+    expect(h.runs.get(next)?.taskUuid).toBe(uuid);
+    expect(api.tasks.size).toBe(1);
+    api.setTask(uuid, { processingTime: 5000, output: [WAIT, TILT] });
+    await eventually(async () => (await runView(next)).warnings?.length === 1);
+
+    // The engine loses the task: the photos are linked again, and the lost attempt's warning and time no longer count.
+    api.tasks.delete(uuid);
+    await eventually(async () => h.runs.get(next)?.taskUuid !== uuid && h.runs.get(next)?.state === "queued");
+    expect(await runView(next)).toMatchObject({ warnings: [], engineWait: false, processingTime: null, restartedAtLine: 2 });
+    expect(api.tasks.get(h.runs.get(next)!.taskUuid!)?.zipurl).toBe(url);
+    expect(h.tracker.log(next, 0).lines).toContain(TILT);
+    expect((await runView(run.id)).state).toBe("cancelled");
+    expect(api.uploads).toHaveLength(0);
+  } finally { await source.stop(true); }
+});
