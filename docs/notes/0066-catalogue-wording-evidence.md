@@ -82,3 +82,17 @@ Entries whose engine help leaves details unspecified, accepted in the maintainer
 - `smrf-window`: The engine help does not describe the effect of different window radii.
 - `bg-removal`: Help does not define which image regions count as background.
 - `radiometric-calibration`: The declaration describes temperature conversion as conditional on available EXIF tags, but does not specify required tags.
+
+## Engine 0.5.0
+
+These texts say what engine 0.5.0 does. Where an older engine differs, the text names the version the behaviour starts from. The sources are pinned to [v0.5.0](https://github.com/AIDroneMap/aidm/blob/v0.5.0/CHANGELOG.md).
+
+| Text | Source |
+| --- | --- |
+| `feature-quality`: above 42 megapixels in any photo, the target size for matching is halved for all photos | [modules/osfm.py:352](https://github.com/AIDroneMap/aidm/blob/v0.5.0/modules/osfm.py#L352). Engine 0.2.0 does the same. |
+| `pc-quality`: above 42 megapixels in any photo, the target size of the depth maps is halved for all photos, except with `ultra-plus`; without such a photo `ultra-plus` equals `ultra` | [modules/utils.py:35](https://github.com/AIDroneMap/aidm/blob/v0.5.0/modules/utils.py#L35) |
+| `pc-quality`: the cost of `ultra-plus` | [modules/config.py:555](https://github.com/AIDroneMap/aidm/blob/v0.5.0/modules/config.py#L555) |
+| `camera-lens`: a panorama of the whole sphere counts as spherical, a partial or cropped one does not, a type set by hand wins | [modules/photo.py:680](https://github.com/AIDroneMap/aidm/blob/v0.5.0/modules/photo.py#L680) |
+| `radiometric-calibration`: switched off with a warning when no photo carries data for it | [stages/dataset.py:473](https://github.com/AIDroneMap/aidm/blob/v0.5.0/stages/dataset.py#L473) |
+| `optimize-disk-space`: a start that needs a deleted file runs again from the `opensfm` stage, where an older engine stopped with an error | [stages/odm_app.py:432](https://github.com/AIDroneMap/aidm/blob/v0.5.0/stages/odm_app.py#L432) and the changelog of 0.5.0 |
+| `split-overlap`: photos without GPS are left out when they are at most one in ten | [stages/splitmerge.py:71](https://github.com/AIDroneMap/aidm/blob/v0.5.0/stages/splitmerge.py#L71) and the changelog of 0.4.0 |
