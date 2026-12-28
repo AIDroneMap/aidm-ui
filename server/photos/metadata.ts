@@ -19,6 +19,34 @@ function bandFromBytes(data: Buffer, trailingNulls = false): string | null {
   return xmpBand(new TextDecoder('utf-8', { fatal: true }).decode(data.subarray(0, end)));
 }
 
+const TIME_TAGS = { originalTime: 36867, digitizedTime: 36868, originalOffset: 36881, digitizedOffset: 36882, fraction: 37520 };
+
+/** The facts without a position at exactly latitude 0, longitude 0, which a camera without a GPS fix often writes. */
+export function withoutZeroFix(facts: PhotoMetadata): PhotoMetadata {
+  return facts.latitude === 0 && facts.longitude === 0 ? { ...facts, latitude: null, longitude: null } : facts;
+}
+
+/**
+ * The capture time by the rules of engine 0.5.0 (`read_capture_time` in its modules/photo.py), or null.
+ * The digitized time counts only when the original tag is absent, and each has its own offset. SubSecTime is
+ * the fraction of both. A photo without an offset keeps camera time here, where the engine assumes UTC.
+ */
+function captureTime(times: Map<number, string>): string | null {
+  const original = times.has(TIME_TAGS.originalTime);
+  const date = times.get(original ? TIME_TAGS.originalTime : TIME_TAGS.digitizedTime) ?? '';
+  const match = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(date);
+  if (!match) return null;
+  const [, year = '', month = '', day = '', hour = '', minute = '', second = ''] = match;
+  const check = new Date(`${year}-${month}-${day}T00:00:00Z`);
+  if (Number.isNaN(check.getTime()) || check.toISOString().slice(0, 10) !== `${year}-${month}-${day}` || +hour >= 24 || +minute >= 60 || +second >= 60) return null;
+  let time = `${year}-${month}-${day}T${hour}:${minute}:${second}`;
+  const [, sign, digits] = /^\s*(-?)(\d+)/.exec(times.get(TIME_TAGS.fraction) ?? '') ?? [];
+  if (digits) time = sign ? new Date(Date.parse(`${time}Z`) - Number(`0.${digits}`) * 1000).toISOString().slice(0, -1) : `${time}.${digits}`;
+  const offset = times.get(original ? TIME_TAGS.originalOffset : TIME_TAGS.digitizedOffset) ?? '';
+  return time + (/^[+-](?:0\d|1[0-4]):[0-5]\d$/.test(offset) ? offset : '');
+}
+
+/** Reads the recorded facts of one photo file, within fixed read limits. A file it cannot read has no facts. */
 export async function readPhotoMetadata(path: string, originalName: string): Promise<PhotoMetadata> {
   const facts: PhotoMetadata = { captureTime: null, make: null, model: null, width: null, height: null, latitude: null, longitude: null, altitude: null, band: null };
   try {
@@ -130,7 +158,7 @@ export async function readPhotoMetadata(path: string, originalName: string): Pro
         if (!ended) throw new Error('Invalid JPEG');
         if (!base) { if (containerDimensions) [facts.width, facts.height] = containerDimensions; facts.band = band; return facts; }
       }
-      const readTiff = (offset: number, length: number) => {
+      const readTiff = async (offset: number, length: number) => {
         if (offset < base || offset + length > tiffEnd) throw new Error('Invalid TIFF offset');
         return read(offset, length);
       };
@@ -141,7 +169,7 @@ export async function readPhotoMetadata(path: string, originalName: string): Pro
       const u32 = (buffer: Buffer, offset: number) => little ? buffer.readUInt32LE(offset) : buffer.readUInt32BE(offset);
       if (u16(header, 2) !== 42) return facts;
       const seen = new Set<number>();
-      let date: string | null = null, fraction: string | null = null, zone: string | null = null;
+      const times = new Map<number, string>();
       const gps = new Map<number, string | number | number[]>();
       const visit = async (relative: number, kind: 'main' | 'exif' | 'gps', primary = true) => {
         if (!relative || seen.has(relative) || seen.size >= 16) throw new Error('Invalid IFD');
@@ -154,7 +182,14 @@ export async function readPhotoMetadata(path: string, originalName: string): Pro
           if (!primary) continue;
           const position = index * 12;
           const tag = u16(entries, position), type = u16(entries, position + 2), count = u32(entries, position + 4);
-          const relevant = kind === 'main' ? [256, 257, 271, 272, 700, 34665, 34853].includes(tag) : kind === 'exif' ? [36867, 36881, 37521, 40962, 40963].includes(tag) : [1, 2, 3, 4, 5, 6].includes(tag);
+          if (kind === 'exif' && Object.values(TIME_TAGS).includes(tag)) {
+            // A time tag that cannot be read leaves the time unknown, never the other facts.
+            const readable = type === 2 && count > 0 && count <= 4096;
+            const data = !readable ? null : count <= 4 ? entries.subarray(position + 8, position + 8 + count) : await readTiff(base + u32(entries, position + 8), count).catch(() => null);
+            times.set(tag, data?.toString('utf8').replace(/\0.*$/, '') ?? '');
+            continue;
+          }
+          const relevant = kind === 'main' ? [256, 257, 271, 272, 700, 34665, 34853].includes(tag) : kind === 'exif' ? [40962, 40963].includes(tag) : [1, 2, 3, 4, 5, 6].includes(tag);
           if (!relevant) continue;
           const dimension = kind === 'main' ? tag === 256 || tag === 257 : kind === 'exif' && (tag === 40962 || tag === 40963);
           if (dimension && (count !== 1 || (type !== 3 && type !== 4))) throw new Error('Invalid dimension tag');
@@ -173,9 +208,6 @@ export async function readPhotoMetadata(path: string, originalName: string): Pro
             if (tag === 272 && text) facts.model = text;
             if ((tag === 256 || tag === 40962) && number !== null && number > 0) facts.width = number;
             if ((tag === 257 || tag === 40963) && number !== null && number > 0) facts.height = number;
-            if (tag === 36867) date = text;
-            if (tag === 36881) zone = text;
-            if (tag === 37521) fraction = text;
           } else if (type === 2) gps.set(tag, text);
           else if (type === 5) {
             const values: number[] = [];
@@ -191,16 +223,7 @@ export async function readPhotoMetadata(path: string, originalName: string): Pro
         if (next) await visit(next, kind, false);
       };
       await visit(u32(header, 4), 'main');
-      if (date) {
-        const match = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(date);
-        if (match) {
-          const [, year = '', month = '', day = '', hour = '', minute = '', second = ''] = match;
-          const check = new Date(`${year}-${month}-${day}T00:00:00Z`);
-          if (!Number.isNaN(check.getTime()) && check.toISOString().slice(0, 10) === `${year}-${month}-${day}` && +hour < 24 && +minute < 60 && +second < 60) {
-            facts.captureTime = `${year}-${month}-${day}T${hour}:${minute}:${second}${fraction && /^\d+$/.test(fraction) ? `.${fraction}` : ''}${zone && /^[+-](?:0\d|1[0-4]):[0-5]\d$/.test(zone) ? zone : ''}`;
-          }
-        }
-      }
+      facts.captureTime = captureTime(times);
       const coordinate = (reference: unknown, values: unknown, positive: string, negative: string, limit: number): number | null => {
         if ((reference !== positive && reference !== negative) || !Array.isArray(values) || values.length !== 3 || values[1] >= 60 || values[2] >= 60) return null;
         const result = values[0] + values[1] / 60 + values[2] / 3600;
@@ -212,7 +235,7 @@ export async function readPhotoMetadata(path: string, originalName: string): Pro
       if (Array.isArray(altitude) && altitude.length === 1 && (altitudeRef === 0 || altitudeRef === 1)) facts.altitude = altitude[0]! * (altitudeRef === 1 ? -1 : 1);
       if (containerDimensions) [facts.width, facts.height] = containerDimensions;
       facts.band = band;
-      return facts;
+      return withoutZeroFix(facts);
     } finally { await file.close(); }
   } catch {
     return { captureTime: null, make: null, model: null, width: null, height: null, latitude: null, longitude: null, altitude: null, band: null };

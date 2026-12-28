@@ -45,7 +45,7 @@ export async function readLinkedPhotoFacts(path: string, indexed?: readonly Arch
       if (typeof filename !== "string" || !optionalText(filename) || filename === "." || filename === ".." || /[\\/]/.test(filename) || names.has(filename)) return null;
       names.add(filename);
       if (!optionalText(camera_make) || !optionalText(camera_model) || !dimension(width) || !dimension(height) || !coordinate(latitude, 90) || !coordinate(longitude, 180)) return null;
-      if (latitude == null || longitude == null) facts.withoutGps++;
+      if (latitude == null || longitude == null || (latitude === 0 && longitude === 0)) facts.withoutGps++;
       if (camera_make != null || camera_model != null) {
         const make = camera_make ?? null, model = camera_model ?? null;
         const key = JSON.stringify([make, model]);

@@ -34,11 +34,37 @@ export function detailedTiff(little: boolean): Buffer {
     u16(tag, offset); u16(type, offset + 2); u32(count, offset + 4); u32(value, offset + 8);
   };
   u16(3, 8); entry(10, 272, 2, 6, 300); entry(22, 34665, 4, 1, 80); entry(34, 34853, 4, 1, 150);
-  u16(3, 80); entry(82, 36867, 2, 20, 310); entry(94, 37521, 2, 4, 0); bytes.write('123\0', 102); entry(106, 36881, 2, 7, 330);
+  u16(3, 80); entry(82, 36867, 2, 20, 310); entry(94, 37520, 2, 4, 0); bytes.write('123\0', 102); entry(106, 36881, 2, 7, 330);
   u16(6, 150); entry(152, 1, 2, 2, 0); bytes.write('S\0', 160); entry(164, 2, 5, 3, 350); entry(176, 3, 2, 2, 0); bytes.write('W\0', 184); entry(188, 4, 5, 3, 374); entry(200, 5, 1, 1, 0); bytes[208] = 1; entry(212, 6, 5, 1, 398);
   bytes.write('Model\0', 300); bytes.write('2024:02:29 12:34:56\0', 310); bytes.write('+05:30\0', 330);
   for (const [offset, value] of [[350, 12], [358, 30], [366, 0], [374, 45], [382, 15], [390, 0], [398, 25]] as const) { u32(value, offset); u32(1, offset + 4); }
   return bytes;
+}
+
+/** A TIFF of camera "Maker Survey" with the given Exif text tags and, when named, a position in signed whole degrees. */
+export function capturedTiff(exif: Record<number, string>, position?: [latitude: number, longitude: number]): Buffer {
+  type Entry = [tag: number, type: number, count: number, value: Buffer];
+  const long = (value: number) => { const bytes = Buffer.alloc(4); bytes.writeUInt32LE(value); return bytes; };
+  const text = (tag: number, value: string): Entry => [tag, 2, Buffer.byteLength(value) + 1, Buffer.from(value + '\0')];
+  const degrees = (tag: number, value: number): Entry => [tag, 5, 3, Buffer.concat([Math.abs(value), 1, 0, 1, 0, 1].map(long))];
+  const directory = (start: number, entries: Entry[]): Buffer => {
+    const head = Buffer.alloc(2 + entries.length * 12 + 4); head.writeUInt16LE(entries.length);
+    const values: Buffer[] = [];
+    let end = start + head.length;
+    entries.forEach(([tag, type, count, value], index) => {
+      const at = 2 + index * 12;
+      head.writeUInt16LE(tag, at); head.writeUInt16LE(type, at + 2); head.writeUInt32LE(count, at + 4);
+      if (value.length <= 4) value.copy(head, at + 8);
+      else { head.writeUInt32LE(end, at + 8); values.push(value); end += value.length; }
+    });
+    return Buffer.concat([head, ...values]);
+  };
+  const main = (exifAt: number, gpsAt: number) => directory(8, [text(271, 'Maker'), text(272, 'Survey'), [34665, 4, 1, long(exifAt)], ...(position ? [[34853, 4, 1, long(gpsAt)] as Entry] : [])]);
+  const exifAt = 8 + main(0, 0).length;
+  const exifDirectory = directory(exifAt, Object.entries(exif).map(([tag, value]) => text(Number(tag), value)));
+  const gpsAt = exifAt + exifDirectory.length;
+  const gps = position ? directory(gpsAt, [text(1, position[0] < 0 ? 'S' : 'N'), degrees(2, position[0]), text(3, position[1] < 0 ? 'W' : 'E'), degrees(4, position[1])]) : Buffer.alloc(0);
+  return Buffer.concat([Buffer.from('II'), Buffer.from([42, 0]), long(8), main(exifAt, gpsAt), exifDirectory, gps]);
 }
 
 export function png(): Buffer {
