@@ -1,69 +1,318 @@
-import { expect, test } from "bun:test";
-import { linuxInputs, recordedMachine } from "../../test-support/recorded-machine.ts";
-import { openHarness } from "../testing/harness.ts";
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import { join } from "node:path";
+import type { ApiError } from "../../shared/api-error.ts";
+import type { GpuView, LocalEngineView, PackagesView, RefreshView, VariantId } from "../../shared/api-types.ts";
+import { base64ToBytes, bytesToBase64 } from "../../shared/base64.ts";
+import { FakeRuntime } from "../../test-support/fake-runtime.ts";
+import {
+  linuxInputs,
+  macInputs,
+  nvidiaQueryRule,
+  recordedMachine,
+  windowsInputs,
+  type MachineInputs,
+} from "../../test-support/recorded-machine.ts";
+import { ScriptedRunner, recorded, type ScriptedRule } from "../../test-support/scripted-runner.ts";
+import { BUILTIN_SEQUENCE, generateSigner, sampleManifest, signedRelease } from "../../test-support/signed-manifest.ts";
+import { NVIDIA_QUERY_ARGV, NVIDIA_TOOLKIT_GUIDE_URL } from "../machine/gpu.ts";
+import type { InstalledPackage } from "../settings/settings.ts";
+import { eventually, openHarness, type Harness } from "../testing/harness.ts";
 import legacy from "./builtin/2.5.0.json";
+import former from "./builtin/2.7.0.json";
+import current from "./builtin/2.9.0.json";
+import { ACCEPTED_KEYS } from "./keys.ts";
 import type { ManifestVariant } from "./schema.ts";
 
-for (const machine of [
-  { name: "Linux x64", platform: "linux", arch: "x64", variant: "linux-amd64-cpu", size: 573636504 },
-  { name: "Apple silicon", platform: "darwin", arch: "arm64", variant: "linux-arm64-cpu", size: 510384603 },
-] as const) {
-  test(`a fresh ${machine.name} install offers the published API and engine without a release refresh`, async () => {
-    const requests: string[] = [];
-    const h = openHarness({
-      machine: recordedMachine(linuxInputs({ platform: machine.platform, arch: machine.arch })),
-      manifest: {
-        fetch: async (url) => {
-          requests.push(url);
-          throw new Error("No release lookup was requested by the operator");
-        },
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+/** A harness whose release requests are recorded and all fail, as on a computer that never looked for a release. */
+function open(options: Parameters<typeof openHarness>[0] = {}): { h: Harness; requests: string[] } {
+  const requests: string[] = [];
+  const h = openHarness({
+    enginePollMs: 50,
+    ...options,
+    manifest: {
+      fetch: async (url) => {
+        requests.push(url);
+        throw new Error("No release lookup was requested by the operator");
       },
-    });
-    try {
-      const response = await fetch(`${h.base}/api/packages`);
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
-        offer: {
-          packageVersion: "2.7.0",
-          engineVersion: "0.2.0",
-          variant: machine.variant,
-          size: machine.size,
-          source: "builtin",
-        },
-        reason: null,
-      });
-      const held = await h.manifests.held();
-      expect(held.manifest.sequence).toBe(2007000);
-      expect(held.manifest.variants[machine.variant]).toMatchObject({ taskApiSocket: true });
-      expect(requests).toEqual([]);
-    } finally {
-      await h.stop();
-    }
+      ...options.manifest,
+    },
   });
+  cleanups.push(() => h.stop());
+  return { h, requests };
 }
 
-test("a remembered older installation gets the current update offer without a refresh or silent replacement", async () => {
-  const h = openHarness();
-  const previous = {
-    packageVersion: "2.5.0",
-    variant: "linux-amd64-cpu" as const,
-    runtime: "podman" as const,
-    container: legacy.variants["linux-amd64-cpu"] as Extract<ManifestVariant, { kind: "container" }>,
-  };
-  try {
-    h.settings.set("local.enabled", false);
-    h.settings.set("local.package", previous);
-    h.engineStore.addLocal({ name: "Local engine", token: "test-only-token", packageKind: "container", installedVersion: "2.5.0" });
-    const response = await fetch(`${h.base}/api/local-engine`);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      installed: { packageVersion: "2.5.0" },
-      update: { available: { packageVersion: "2.7.0", size: 573636504 } },
+const send = (h: Harness, method: string, path: string) => fetch(`${h.base}${path}`, { method });
+const packages = async (h: Harness) => (await (await send(h, "GET", "/api/packages")).json()) as PackagesView;
+const localView = async (h: Harness) => (await (await send(h, "GET", "/api/local-engine")).json()) as LocalEngineView;
+
+// Setup offers the published 2.9.0 package for this computer, and asks no release server for it.
+
+const NO_CARD: GpuView = { state: "not_used", reason: null, guideUrl: null };
+const NOT_CHECKED: GpuView = { state: "not_checked", reason: null, guideUrl: null };
+const USED: GpuView = { state: "used", reason: null, guideUrl: null };
+const FORCED: GpuView = { state: "not_used", reason: { code: "gpu.forced_cpu", data: {} }, guideUrl: null };
+
+const LINUX_CARD: ScriptedRule = { argv: ["nvidia-smi", "-L"], result: recorded("nvidia", "smi-l") };
+const LINUX_PASSTHROUGH: ScriptedRule = { argv: ["nvidia-ctk", "cdi", "list"], result: recorded("nvidia-ctk", "cdi-list") };
+const LINUX_NO_PASSTHROUGH: ScriptedRule = { argv: ["nvidia-ctk", "cdi", "list"], result: recorded("nvidia-ctk", "cdi-list-none") };
+const windowsDriver = (version: string): ScriptedRule => ({
+  argv: NVIDIA_QUERY_ARGV,
+  result: { exitCode: 0, stdout: `NVIDIA GeForce RTX 4070, ${version}\n`, stderr: "" },
+});
+
+interface Setup {
+  name: string;
+  machine: MachineInputs;
+  /** What answers the graphics card checks on Linux. */
+  gpuRules?: ScriptedRule[];
+  forceCpu?: boolean;
+  variant: VariantId;
+  processorSize?: number;
+  gpu: GpuView;
+}
+
+const setups: Setup[] = [
+  { name: "Linux x64 without a graphics card", machine: linuxInputs(), variant: "linux-amd64-cpu", gpu: NO_CARD },
+  { name: "Linux arm64", machine: linuxInputs({ arch: "arm64" }), variant: "linux-arm64-cpu", gpu: NOT_CHECKED },
+  {
+    name: "Linux x64 with a graphics card",
+    machine: linuxInputs(),
+    gpuRules: [LINUX_CARD, LINUX_PASSTHROUGH],
+    variant: "linux-amd64-gpu",
+    processorSize: 579529472,
+    gpu: USED,
+  },
+  {
+    name: "Linux x64 with a graphics card the container tool cannot pass on",
+    machine: linuxInputs(),
+    gpuRules: [LINUX_CARD, LINUX_NO_PASSTHROUGH],
+    variant: "linux-amd64-cpu",
+    gpu: {
+      state: "not_used",
+      reason: { code: "gpu.no_passthrough", data: { runtime: "podman", guideUrl: NVIDIA_TOOLKIT_GUIDE_URL } },
+      guideUrl: NVIDIA_TOOLKIT_GUIDE_URL,
+    },
+  },
+  {
+    name: "Linux x64 with a graphics card and the processor-only choice",
+    machine: linuxInputs(),
+    gpuRules: [LINUX_CARD, LINUX_PASSTHROUGH],
+    forceCpu: true,
+    variant: "linux-amd64-cpu",
+    gpu: FORCED,
+  },
+  { name: "Apple silicon", machine: macInputs("26"), variant: "linux-arm64-cpu", gpu: NOT_CHECKED },
+  { name: "Windows without a graphics card", machine: windowsInputs(), variant: "windows-x64", gpu: NO_CARD },
+  {
+    name: "Windows with a driver at the floor",
+    machine: windowsInputs({ rules: [windowsDriver("576.57")] }),
+    variant: "windows-x64-cuda",
+    gpu: USED,
+  },
+  {
+    name: "Windows with a driver above the floor",
+    machine: windowsInputs({ rules: [nvidiaQueryRule("smi-query")] }),
+    variant: "windows-x64-cuda",
+    gpu: USED,
+  },
+  {
+    name: "Windows with a driver just below the floor",
+    machine: windowsInputs({ rules: [windowsDriver("576.56")] }),
+    variant: "windows-x64",
+    gpu: {
+      state: "not_used",
+      reason: { code: "gpu.driver_too_old", data: { driverVersion: "576.56", minimumDriverVersion: "576.57" } },
+      guideUrl: null,
+    },
+  },
+  {
+    name: "Windows with a current driver and the processor-only choice",
+    machine: windowsInputs({ rules: [nvidiaQueryRule("smi-query")] }),
+    forceCpu: true,
+    variant: "windows-x64",
+    gpu: FORCED,
+  },
+];
+
+const SIZES: Partial<Record<VariantId, number>> = {
+  "linux-amd64-cpu": 579529472,
+  "linux-arm64-cpu": 516092083,
+  "linux-amd64-gpu": 4019666112,
+  "windows-x64": 722224937,
+  "windows-x64-cuda": 750346358,
+};
+
+test.each(setups.map((setup) => [setup.name, setup] as const))(
+  "a fresh install on %s is offered the published 2.9.0 package without a release check",
+  async (_, setup) => {
+    const { h, requests } = open({ machine: recordedMachine(setup.machine), gpuRunner: new ScriptedRunner(setup.gpuRules ?? []) });
+    if (setup.forceCpu) h.settings.set("local.forceCpu", true);
+    expect(await packages(h)).toEqual({
+      offer: {
+        packageVersion: "2.9.0",
+        engineVersion: "0.5.0",
+        variant: setup.variant,
+        kind: setup.variant.startsWith("windows") ? "native" : "container",
+        size: SIZES[setup.variant] as number,
+        processorSize: setup.processorSize ?? null,
+        source: "builtin",
+        tag: null,
+      },
+      gpu: setup.gpu,
+      reason: null,
+      updateCheck: null,
+      lastCheck: null,
     });
-    expect(h.settings.get("local.package")).toEqual(previous);
-    expect(h.runtimes.podman?.starts).toEqual([]);
-    expect(h.images.downloads).toEqual([]);
-  } finally {
-    await h.stop();
-  }
+    expect((await h.manifests.held()).manifest.sequence).toBe(2009000);
+    expect(requests).toEqual([]);
+  },
+);
+
+// An engine that is already installed stays until the operator chooses the update.
+
+function containerPackage(manifest: typeof legacy | typeof former | typeof current, variant: "linux-amd64-cpu" | "linux-arm64-cpu" | "linux-amd64-gpu"): InstalledPackage {
+  return {
+    packageVersion: manifest.packageVersion,
+    variant,
+    runtime: "podman",
+    container: manifest.variants[variant] as Extract<ManifestVariant, { kind: "container" }>,
+  };
+}
+
+/** A Windows package of the release before the built-in one. That release's archives are not in this repository, so the pin is invented. */
+function windowsPackage(variant: "windows-x64" | "windows-x64-cuda"): InstalledPackage {
+  return {
+    packageVersion: "2.8.0",
+    variant,
+    native: { kind: "native", url: `https://example.com/${variant}.tar.gz`, size: 1, sha256: "ab".repeat(32), gpu: variant === "windows-x64-cuda" },
+  };
+}
+
+const WINDOWS_COMPUTER = { platform: "win32", arch: "x64", totalMemory: 32 * 1024 ** 3, cpuCount: 8 };
+
+test.each<[string, InstalledPackage, Parameters<typeof openHarness>[0]]>([
+  ["2.5.0 on Linux", containerPackage(legacy, "linux-amd64-cpu"), {}],
+  ["2.7.0 on Linux", containerPackage(former, "linux-amd64-cpu"), {}],
+  ["2.7.0 for the graphics card on Linux", containerPackage(former, "linux-amd64-gpu"), {}],
+  ["2.7.0 on Linux arm64", containerPackage(former, "linux-arm64-cpu"), {}],
+  // The driver meets the floor, and the update still keeps the processor package the operator has.
+  [
+    "2.8.0 for the processor on Windows",
+    windowsPackage("windows-x64"),
+    { localMachine: WINDOWS_COMPUTER, machine: recordedMachine(windowsInputs({ rules: [nvidiaQueryRule("smi-query")] })) },
+  ],
+  [
+    "2.8.0 for the graphics card on Windows",
+    windowsPackage("windows-x64-cuda"),
+    { localMachine: WINDOWS_COMPUTER, machine: recordedMachine(windowsInputs({ rules: [nvidiaQueryRule("smi-query")] })) },
+  ],
+])("an installed %s gets the 2.9.0 update of its own variant as an offer, and nothing is replaced", async (_, installed, options) => {
+  const { h, requests } = open(options);
+  h.settings.set("local.enabled", false);
+  h.settings.set("local.package", installed);
+  h.engineStore.addLocal({
+    name: "Local engine",
+    token: "fake-for-tests-a1",
+    packageKind: "native" in installed ? "native" : "container",
+    installedVersion: installed.packageVersion,
+  });
+  expect(await localView(h)).toMatchObject({
+    installed: { packageVersion: installed.packageVersion, variant: installed.variant },
+    update: { available: { packageVersion: "2.9.0", size: SIZES[installed.variant] as number }, applying: null },
+  });
+  expect(h.settings.get("local.package")).toEqual(installed);
+  expect(h.runtimes.podman?.starts).toEqual([]);
+  expect(h.images.downloads).toEqual([]);
+  expect(requests).toEqual([]);
+});
+
+test("after an update of aidm-ui the installed 2.7.0 engine runs on, updates to 2.9.0 when asked, goes back, and the projects stay", async () => {
+  const dataFolder = mkdtempSync(join(os.tmpdir(), "aidm-ui-builtin-"));
+  cleanups.push(() => rmSync(dataFolder, { recursive: true, force: true }));
+  const installed = containerPackage(former, "linux-amd64-cpu");
+  const imageOf = (manifest: typeof former | typeof current) => {
+    const { image, digest } = manifest.variants["linux-amd64-cpu"];
+    return `${image}@${digest}`;
+  };
+
+  // What an earlier aidm-ui left in the data folder: its engine, a project and a finished run.
+  const { h: before } = open({ dataFolder });
+  const engine = before.engineStore.addLocal({ name: "Local engine", token: "fake-for-tests-a1", packageKind: "container", installedVersion: "2.7.0" });
+  before.settings.set("local.package", installed);
+  const project = before.ctx.projects.create("Vineyard", "Flown in May");
+  const run = before.runs.create({ projectId: project.id, engineId: engine.id, options: [{ name: "dsm", value: true }], name: "First run" });
+  before.runs.update(run.id, { state: "completed" });
+  const kept = { project: before.ctx.projects.get(project.id), run: before.runs.get(run.id) };
+  await before.stop();
+
+  const runtime = new FakeRuntime();
+  runtime.holdImage(imageOf(former));
+  const { h, requests } = open({ dataFolder, runtimes: { podman: runtime }, updateReadyTimeoutMs: 3000 });
+  const running = async (version: string) => {
+    const view = await localView(h);
+    return view.state === "ready" && view.installed?.packageVersion === version && view.update.applying === null;
+  };
+  const images = () => runtime.starts.map((start) => start.spec.image);
+
+  await eventually(() => running("2.7.0"));
+  expect((await localView(h)).update).toMatchObject({ available: { packageVersion: "2.9.0", size: 579529472 }, previous: null });
+  expect(h.settings.get("local.package")).toEqual(installed);
+  expect(images()).toEqual([imageOf(former)]);
+  expect(h.images.downloads).toEqual([]);
+
+  expect((await send(h, "POST", "/api/local-engine/update")).status).toBe(202);
+  await eventually(() => running("2.9.0"));
+  expect((await localView(h)).update).toMatchObject({ available: null, previous: { packageVersion: "2.7.0" } });
+  expect(images()).toEqual([imageOf(former), imageOf(current)]);
+  expect(runtime.removedImages).toEqual([]);
+
+  expect((await send(h, "POST", "/api/local-engine/rollback")).status).toBe(202);
+  await eventually(() => running("2.7.0"));
+  expect((await localView(h)).update).toMatchObject({ available: { packageVersion: "2.9.0" }, previous: { packageVersion: "2.9.0" } });
+  expect(images()).toEqual([imageOf(former), imageOf(current), imageOf(former)]);
+
+  expect({ project: h.ctx.projects.get(project.id), run: h.runs.get(run.id) }).toEqual(kept);
+  expect(requests).toEqual([]);
+});
+
+// The manifest an earlier look stored is kept when it is newer than the built-in entry, and only then.
+
+test("a newer manifest stored before the update of aidm-ui stays the offer", async () => {
+  const signer = await generateSigner();
+  const { h, requests } = open({ manifest: { keys: [signer.key, ...ACCEPTED_KEYS] } });
+  const { bytes, signature } = await signedRelease(signer, sampleManifest({ sequence: BUILTIN_SEQUENCE + 1, packageVersion: "2.9.1" }));
+  const stored = { bytes: bytesToBase64(bytes), signature: bytesToBase64(signature), tag: "v2.9.1" };
+  h.settings.set("manifest.held", stored);
+  expect((await packages(h)).offer).toMatchObject({ packageVersion: "2.9.1", source: "downloaded", tag: "v2.9.1" });
+  expect(h.settings.get("manifest.held")).toEqual(stored);
+  expect(requests).toEqual([]);
+});
+
+test("the published 2.7.0 manifest, stored or offered by a release check, does not replace the built-in 2.9.0 entry", async () => {
+  const bytes = await Bun.file(new URL("./builtin/2.7.0.json", import.meta.url)).bytes();
+  const signature = base64ToBytes(await Bun.file(new URL("./builtin/2.7.0.json.sig.b64", import.meta.url)).text());
+  const { h } = open({
+    manifest: {
+      releasesUrl: "https://example.com/releases",
+      fetch: async (url) => {
+        if (url.includes("/latest/")) return new Response(null, { status: 302, headers: { location: "/releases/download/v2.7.0/manifest.json" } });
+        return new Response(url.endsWith(".sig") ? signature : bytes);
+      },
+    },
+  });
+  h.settings.set("manifest.held", { bytes: bytesToBase64(bytes), signature: bytesToBase64(signature), tag: "v2.7.0" });
+  h.settings.set("manifest.sequenceFloor", former.sequence);
+  expect((await packages(h)).offer).toMatchObject({ packageVersion: "2.9.0", source: "builtin" });
+
+  const refreshed = (await (await send(h, "POST", "/api/packages/refresh")).json()) as RefreshView;
+  const older: ApiError = { code: "manifest.older_sequence", data: { held: 2009000, offered: 2007000 } };
+  expect(refreshed.result).toEqual({ ok: false, error: older });
+  expect(refreshed.view.offer).toMatchObject({ packageVersion: "2.9.0", source: "builtin" });
 });

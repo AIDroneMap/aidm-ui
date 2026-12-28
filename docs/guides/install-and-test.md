@@ -49,11 +49,11 @@ The local engine needs Windows 11 on x86-64 with AVX2, Linux on x86-64-v3 or ARM
 
 ### Use the released engine on this computer
 
-The current built-in offer is the published API 2.7.0 package with engine 0.2.0 and manifest sequence 2007000. A new installation does not need a release-refresh workaround to get it. Earlier UI builds still offered 2.5.0, so use a build containing the [first-install correction](https://github.com/AIDroneMap/aidm-ui/issues/118).
+The current built-in offer is the published API 2.9.0 package with engine 0.5.0 and manifest sequence 2009000. A new installation gets it without a release check. AIDM UI 0.2.1 and earlier have an older built-in offer, so use a later build.
 
 1. Complete the setup wizard's computer check and choose **Install on this computer**.
-2. Check the offered package version before approving its download. The offer must show 2.7.0 or a later released package for the in-place import test. Record what your installation actually offers; later releases can be newer.
-3. Follow any container runtime setup prompts. The wizard supports Podman or Docker on Linux and Apple's container tool on a supported Mac. Approve only the installation you chose. Wait for the engine to become ready.
+2. Check the offered package version before approving its download. The offer must show 2.9.0 or a later released package. On Linux x64 and Windows it names the graphics card package when the checks of the card pass, and the processor package otherwise. Record what your installation actually offers; later releases can be newer.
+3. Follow any container runtime setup prompts. The wizard supports Podman or Docker on Linux and Apple's container tool on a supported Mac. Windows needs none. Approve only the installation you chose. Wait for the engine to become ready.
 4. Open **Engines** and check the reported API and engine versions. They should match the package you selected.
 5. If this is an existing test installation with an older engine, open **Engines** and use its **Update** action while it is idle. The corrected UI offers the built-in current package without a manual release check. Rebuilding the UI preserves existing data and does not silently interrupt work by replacing its installed engine. **Preferences**, **Engine updates**, **Look for a newer engine now** remains available for later releases.
 
