@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { join, win32 } from "node:path";
 import { fakeProgramScript } from "../../test-support/native-archive.ts";
@@ -242,11 +242,19 @@ test("the native API can read imports without mounting or restarting for each fo
 
 // The Windows ways, with the platform set to Windows on any host. The program is the fake engine under the Windows name.
 
-function windowsProgram(): string {
-  const program = join(dataFolder, "engine-packages", "2.6.0", "aidm-api.exe");
-  writeFileSync(program, fakeProgramScript({ reports: "2.6.0" }));
+function windowsProgram(version = "2.6.0"): string {
+  const folder = join(dataFolder, "engine-packages", version);
+  mkdirSync(join(folder, "helpers"), { recursive: true });
+  writeFileSync(join(folder, "helpers", "odm_python.bat"), helperOf(version));
+  const program = join(folder, "aidm-api.exe");
+  writeFileSync(program, fakeProgramScript({ reports: version }));
   chmodSync(program, 0o755);
   return program;
+}
+
+/** The batch helper in the package of a version. */
+function helperOf(version: string): string {
+  return `@echo off\r\nrem ${version}\r\n`;
 }
 
 function windowsWays(commandLines: Map<number, string[]>, options: { taskkillEnds?: boolean } = {}) {
@@ -361,6 +369,167 @@ test("on Windows a program that taskkill does not end stays on record, and no se
   expect(await pkg.start(startOptions)).toEqual({ ok: false, error: { code: "runtime.start_failed", data: { reason: "previous_engine_running" } } });
   expect(starts).toHaveLength(1);
   expect(runner.calls.filter((call) => call.argv[0] === "taskkill")).toHaveLength(2);
+});
+
+// The task API up to 2.9.0 starts helpers\odm_python.bat from the folder it runs in (AIDroneMap/aidm-api#145).
+
+const packageHelper = (version: string) => join(dataFolder, "engine-packages", version, "helpers", "odm_python.bat");
+const workingHelpers = () => join(startOptions.engineDataFolder, "helpers");
+const workingHelper = () => join(workingHelpers(), "odm_python.bat");
+
+/** A Windows package of a version, whose start notes the helper the program would find where it runs. */
+function windowsPackage(version: string, overrides: Partial<NativePackageDeps> = {}) {
+  const seen: Array<string | null> = [];
+  const spawn: SpawnEngine = (argv, options) => {
+    const helper = join(options.cwd, "helpers", "odm_python.bat");
+    seen.push(existsSync(helper) ? readFileSync(helper, "utf8") : null);
+    const child = spawnEngine(argv, options);
+    pids.push(child.pid);
+    return child;
+  };
+  const { pkg } = packageWith({ platform: "win32", version, runner: windowsWays(new Map()), spawn, ...overrides });
+  return { pkg, seen };
+}
+
+test("on Windows the task API finds the helper of its own package in the folder it runs in, on a path with a space", async () => {
+  windowsProgram("2.9.0");
+  const { pkg, seen } = windowsPackage("2.9.0");
+  expect(workingHelper()).toContain(" ");
+  expect((await pkg.start(startOptions)).ok).toBe(true);
+  expect(seen).toEqual([helperOf("2.9.0")]);
+  // Nothing else goes next to it, and the package is as it was.
+  expect(readdirSync(workingHelpers())).toEqual(["odm_python.bat"]);
+  expect(readFileSync(packageHelper("2.9.0"), "utf8")).toBe(helperOf("2.9.0"));
+  // A copy of its own: a change to it does not reach the package.
+  expect(statSync(workingHelper()).ino).not.toBe(statSync(packageHelper("2.9.0")).ino);
+});
+
+test("on Windows every start, update and way back puts the helper of the version it starts in place", async () => {
+  windowsProgram("2.8.0");
+  windowsProgram("2.9.0");
+  // The manager shares what it started between the versions, so each start ends the program of the other version.
+  const children = new Map<number, ChildState>();
+  const older = windowsPackage("2.8.0", { children });
+  const newer = windowsPackage("2.9.0", { children });
+  expect((await older.pkg.start(startOptions)).ok).toBe(true);
+  expect((await newer.pkg.start(startOptions)).ok).toBe(true);
+  writeFileSync(workingHelper(), "changed since the last start");
+  expect((await newer.pkg.start(startOptions)).ok).toBe(true);
+  expect((await older.pkg.start(startOptions)).ok).toBe(true);
+  expect(older.seen).toEqual([helperOf("2.8.0"), helperOf("2.8.0")]);
+  expect(newer.seen).toEqual([helperOf("2.9.0"), helperOf("2.9.0")]);
+});
+
+test("on Windows a helper that shares its bytes with another file is replaced, and the other files stay as they were", async () => {
+  windowsProgram("2.9.0");
+  mkdirSync(workingHelpers(), { recursive: true });
+  const notes = join(startOptions.engineDataFolder, "notes.bat");
+  writeFileSync(notes, "the pilot's own");
+  linkSync(notes, workingHelper());
+  writeFileSync(join(workingHelpers(), "other.txt"), "kept");
+  const { pkg, seen } = windowsPackage("2.9.0");
+  expect((await pkg.start(startOptions)).ok).toBe(true);
+  expect(seen).toEqual([helperOf("2.9.0")]);
+  expect(readFileSync(notes, "utf8")).toBe("the pilot's own");
+  expect(readdirSync(workingHelpers()).sort()).toEqual(["odm_python.bat", "other.txt"]);
+  expect(readFileSync(join(workingHelpers(), "other.txt"), "utf8")).toBe("kept");
+});
+
+const refusedLayouts: Array<{ name: string; reason: string; arrange: (elsewhere: string) => void }> = [
+  { name: "the package has no helpers folder", reason: "helper_missing", arrange: () => rmSync(join(packageHelper("2.9.0"), ".."), { recursive: true }) },
+  { name: "the package has no helper", reason: "helper_missing", arrange: () => rmSync(packageHelper("2.9.0")) },
+  {
+    name: "the package's helpers folder is a link",
+    reason: "helper_unsafe",
+    arrange: (elsewhere) => {
+      rmSync(join(packageHelper("2.9.0"), ".."), { recursive: true });
+      symlinkSync(elsewhere, join(packageHelper("2.9.0"), ".."));
+    },
+  },
+  {
+    name: "the package's helper is a link",
+    reason: "helper_unsafe",
+    arrange: (elsewhere) => {
+      rmSync(packageHelper("2.9.0"));
+      symlinkSync(join(elsewhere, "odm_python.bat"), packageHelper("2.9.0"));
+    },
+  },
+  {
+    name: "the package's helper is a folder",
+    reason: "helper_unsafe",
+    arrange: () => {
+      rmSync(packageHelper("2.9.0"));
+      mkdirSync(packageHelper("2.9.0"));
+    },
+  },
+  {
+    name: "the working folder's helpers folder is a link",
+    reason: "helper_unsafe",
+    arrange: (elsewhere) => {
+      rmSync(workingHelpers(), { recursive: true });
+      symlinkSync(elsewhere, workingHelpers());
+    },
+  },
+  {
+    name: "the working folder's helpers folder is a file",
+    reason: "helper_unsafe",
+    arrange: () => {
+      rmSync(workingHelpers(), { recursive: true });
+      writeFileSync(workingHelpers(), "a file");
+    },
+  },
+  {
+    name: "the working folder's helper is a link",
+    reason: "helper_unsafe",
+    arrange: (elsewhere) => {
+      rmSync(workingHelper());
+      symlinkSync(join(elsewhere, "odm_python.bat"), workingHelper());
+    },
+  },
+  {
+    name: "the working folder's helper is a folder",
+    reason: "helper_unsafe",
+    arrange: () => {
+      rmSync(workingHelper());
+      mkdirSync(workingHelper());
+    },
+  },
+];
+
+for (const { name, reason, arrange } of refusedLayouts) {
+  test(`on Windows the task API is not started when ${name}, also with a helper left by an earlier start`, async () => {
+    windowsProgram("2.8.0");
+    windowsProgram("2.9.0");
+    const children = new Map<number, ChildState>();
+    expect((await windowsPackage("2.8.0", { children }).pkg.start(startOptions)).ok).toBe(true);
+    const elsewhere = join(dataFolder, "elsewhere");
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, "odm_python.bat"), "not the engine's");
+    arrange(elsewhere);
+
+    const { pkg, seen } = windowsPackage("2.9.0", { children });
+    expect(await pkg.start(startOptions)).toEqual({ ok: false, error: { code: "runtime.start_failed", data: { reason } } });
+    expect(seen).toEqual([]);
+    expect(record).toBeNull();
+    expect(readdirSync(elsewhere)).toEqual(["odm_python.bat"]);
+    expect(readFileSync(join(elsewhere, "odm_python.bat"), "utf8")).toBe("not the engine's");
+  });
+}
+
+test("the helper is copied only on Windows and only for the task API versions that need it", async () => {
+  const program = windowsProgram("2.9.1");
+  const newer = windowsPackage("2.9.1");
+  expect((await newer.pkg.start(startOptions)).ok).toBe(true);
+  expect(newer.seen).toEqual([null]);
+  expect((await newer.pkg.stop()).ok).toBe(true);
+
+  windowsProgram("2.9.0");
+  writeFileSync(join(dataFolder, "engine-packages", "2.9.0", "aidm-api"), readFileSync(program));
+  chmodSync(join(dataFolder, "engine-packages", "2.9.0", "aidm-api"), 0o755);
+  const linux = windowsPackage("2.9.0", { platform: "linux", runner: systemRunner() });
+  expect((await linux.pkg.start(startOptions)).ok).toBe(true);
+  expect(linux.seen).toEqual([null]);
+  expect(existsSync(workingHelpers())).toBe(false);
 });
 
 // Command lines Windows printed for a task API that aidm-ui started, and edits of them (test-support/recorded/windows).

@@ -1,4 +1,5 @@
 import type { ApiError } from "../../shared/api-error.ts";
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -25,6 +26,7 @@ import { StringDecoder } from "node:string_decoder";
 import { createGunzip } from "node:zlib";
 import type { InstallProgressView, VariantId } from "../../shared/api-types.ts";
 import { downloadVerified } from "../downloads/downloader.ts";
+import { compareVersions } from "../engines/versions.ts";
 import type { FreeBytes } from "../machine/disk.ts";
 import { DOWNLOAD_FREE_DISK_MARGIN } from "../machine/thresholds.ts";
 import type { ManifestVariant } from "../manifest/schema.ts";
@@ -49,6 +51,15 @@ export const ENGINE_HOST = "127.0.0.1";
  * real layout.
  */
 export const ENGINE_PATH_IN_PACKAGE = "engine";
+/**
+ * The newest task API that starts its Windows batch helper from the folder it
+ * runs in and not from its own package (AIDroneMap/aidm-api#145). Up to this
+ * version the helper is copied there before each start.
+ */
+export const LAST_API_WITH_RELATIVE_HELPER = "2.9.0";
+/** The batch helper, inside the package folder and inside the folder the task API runs in. */
+const HELPER_FOLDER = "helpers";
+const HELPER_FILE = "odm_python.bat";
 /** A program that ignores the polite stop is ended after this long. */
 export const STOP_GRACE_MS = 10_000;
 /** A program started inside a systemd scope that ends within this long did not start. */
@@ -275,6 +286,43 @@ function findUnsafeEntry(root: string): "unsafe_link" | "unsafe_entry" | null {
   return look(root);
 }
 
+/**
+ * Puts the package's own batch helper into the folder the task API runs in, as
+ * a copy that shares nothing with the package. The copy is written next to its
+ * place and moved in whole, over the helper of an earlier start. Nothing else
+ * in the folder is touched. Returns why it was refused, or null when the copy
+ * is in place. A link is refused on both sides, so that no file from elsewhere
+ * is read or written. Throws when a file cannot be read or written.
+ */
+function copyWindowsHelper(packageFolder: string, workingFolder: string): "helper_missing" | "helper_unsafe" | null {
+  // lstat does not follow a link, so a link is neither a folder nor a file here.
+  const look = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+  const from = join(packageFolder, HELPER_FOLDER);
+  const to = join(workingFolder, HELPER_FOLDER);
+
+  const fromFolder = look(from);
+  if (fromFolder === undefined) return "helper_missing";
+  if (!fromFolder.isDirectory()) return "helper_unsafe";
+  const source = look(join(from, HELPER_FILE));
+  if (source === undefined) return "helper_missing";
+  if (!source.isFile()) return "helper_unsafe";
+
+  const toFolder = look(to);
+  if (toFolder === undefined) mkdirSync(to);
+  else if (!toFolder.isDirectory()) return "helper_unsafe";
+  const target = look(join(to, HELPER_FILE));
+  if (target !== undefined && !target.isFile()) return "helper_unsafe";
+
+  const temporary = join(to, `${HELPER_FILE}.${randomUUID()}.new`);
+  try {
+    writeFileSync(temporary, readFileSync(join(from, HELPER_FILE)), { flag: "wx" });
+    renameSync(temporary, join(to, HELPER_FILE));
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+  return null;
+}
+
 /** An engine package that is a folder run as a program on this computer. */
 export class NativePackage implements EnginePackage {
   readonly kind = "native";
@@ -450,6 +498,17 @@ export class NativePackage implements EnginePackage {
       // mode its data folder is tests/data.
       for (const folder of ["data", "tmp", ...((deps.extraArgs ?? []).includes("--test") ? [join("tests", "data")] : [])]) {
         mkdirSync(join(options.engineDataFolder, folder), { recursive: true });
+      }
+      if (this.platform === "win32" && compareVersions(deps.version, LAST_API_WITH_RELATIVE_HELPER) <= 0) {
+        const refused = copyWindowsHelper(this.directory, options.engineDataFolder);
+        if (refused !== null) {
+          deps.log(
+            refused === "helper_missing"
+              ? `The engine was not started: its package has no ${HELPER_FOLDER}/${HELPER_FILE}.`
+              : `The engine was not started: ${HELPER_FOLDER}/${HELPER_FILE} in its package or in the engine data folder is not a plain file in a plain folder.`,
+          );
+          return fail("runtime.start_failed", { reason: refused });
+        }
       }
       this.writeConfig(options.hostPort, options.token, options.importFolders !== undefined ? parse(options.engineDataFolder).root : undefined);
     } catch {
