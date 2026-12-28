@@ -189,9 +189,15 @@ test("a log read does not cut a line the program is still writing, and hands it 
 });
 
 
-/** The environment the running program really has, as Linux shows it. */
-function environmentOf(pid: number): string[] {
-  return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").filter((entry) => /^aidm_allowed_cluster_hosts=/i.test(entry));
+/** The environment the running program really has, as Linux shows it. The file is empty until the program is loaded, just after the spawn. */
+async function environmentOf(pid: number): Promise<string[]> {
+  const deadline = Date.now() + 5000;
+  let environment = "";
+  while (environment === "" && Date.now() < deadline) {
+    environment = readFileSync(`/proc/${pid}/environ`, "utf8");
+    if (environment === "") await Bun.sleep(5);
+  }
+  return environment.split("\0").filter((entry) => /^aidm_allowed_cluster_hosts=/i.test(entry));
 }
 
 test.if(process.platform === "linux")("the engine gets the saved cluster addresses and never the ones aidm-ui was started with, also when the list is empty", async () => {
@@ -213,10 +219,10 @@ test.if(process.platform === "linux")("the engine gets the saved cluster address
     });
     for (const [clusterHosts, value] of [[[], ""], [["node.example.com:3000", "https://10.0.0.5"], "node.example.com:3000,https://10.0.0.5"]] as const) {
       expect((await pkg.start({ ...startOptions, clusterHosts })).ok).toBe(true);
-      expect(environmentOf(starts.at(-1) as number)).toEqual([`AIDM_ALLOWED_CLUSTER_HOSTS=${value}`]);
+      expect(await environmentOf(starts.at(-1) as number)).toEqual([`AIDM_ALLOWED_CLUSTER_HOSTS=${value}`]);
       await pkg.stop();
       expect((await wrapped.pkg.start({ ...startOptions, memoryBytes: GiB, clusterHosts })).ok).toBe(true);
-      expect(environmentOf(wrapped.starts.at(-1) as number)).toEqual([`AIDM_ALLOWED_CLUSTER_HOSTS=${value}`]);
+      expect(await environmentOf(wrapped.starts.at(-1) as number)).toEqual([`AIDM_ALLOWED_CLUSTER_HOSTS=${value}`]);
       await wrapped.pkg.stop();
     }
   } finally {
