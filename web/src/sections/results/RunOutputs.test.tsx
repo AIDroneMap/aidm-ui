@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { RunView } from "../../../../shared/api-types.ts";
+import type { RunView, TileSetView } from "../../../../shared/api-types.ts";
 import { RunOutputs } from "./RunOutputs.tsx";
 
 const MIB = 1024 ** 2;
@@ -41,6 +41,26 @@ test("a viewer tile is hidden, not disabled, when the run made no orthophoto or 
   const neither = renderToStaticMarkup(<RunOutputs run={run([{ name: "report", size: MIB }])} />);
   expect(neither).not.toContain("viewer-tile");
   expect(texts(neither, /<li><a [^>]*download="">(.*?)<\/a>/g)).toEqual(["All results (archive)", "Report"]);
+});
+
+test("the 3D Tiles sets in the archive are named with their folder, an unfinished one says so, and no set shows nothing", () => {
+  const withSets = (tileSets?: TileSetView[]) => {
+    const view = run(everything);
+    return renderToStaticMarkup(<RunOutputs run={{ ...view, results: { ...view.results!, ...(tileSets ? { tileSets } : {}) } }} />);
+  };
+  const model: TileSetView = { name: "model", folder: "3d_tiles/model", complete: true };
+  const pointCloud: TileSetView = { name: "point-cloud", folder: "3d_tiles/pointcloud", complete: true };
+  const sets = (html: string) => texts(html, /<li><strong>(.*?)<\/li>/g);
+  const folder = (path: string) => `Folder in the archive: ${path}`;
+  expect(sets(withSets([model, pointCloud]))).toEqual([`3D Tiles of the model${folder("3d_tiles/model")}`, `3D Tiles of the point cloud${folder("3d_tiles/pointcloud")}`]);
+  expect(sets(withSets([model]))).toEqual([`3D Tiles of the model${folder("3d_tiles/model")}`]);
+  expect(sets(withSets([pointCloud]))).toEqual([`3D Tiles of the point cloud${folder("3d_tiles/pointcloud")}`]);
+  expect(withSets([model, pointCloud])).not.toContain("Incomplete");
+  expect(sets(withSets([{ ...model, complete: false }]))[0]).toContain("Incomplete.");
+  expect(withSets()).toBe(renderToStaticMarkup(<RunOutputs run={run(everything)} />));
+  expect(withSets()).not.toContain("3D Tiles");
+  // The viewers and the downloads stay as they are beside the sets.
+  expect(withSets([model]).startsWith(withSets().slice(0, -"</div>".length))).toBe(true);
 });
 
 test("nothing shows before the archive is ready or after it is deleted", () => {

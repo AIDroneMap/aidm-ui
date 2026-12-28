@@ -49,8 +49,8 @@ function ViewerTile({ href, title, icon, preview, sizes }: { href: string; title
 /**
  * What a finished run made, once its archive is on this computer: a tile for
  * the map and one for the 3D model, each only when the run made that output,
- * then the downloads, the whole archive first. The Results section and the
- * run screen both show it. Nothing is shown before the archive is ready.
+ * then the downloads, the whole archive first, then the 3D Tiles sets the
+ * archive holds. The Results section and the run screen both show it. Nothing is shown before the archive is ready.
  */
 export function RunOutputs({ run }: { run: RunView }) {
   const results = run.results?.state === "ready" ? run.results : null;
@@ -86,6 +86,21 @@ export function RunOutputs({ run }: { run: RunView }) {
           ))}
         </ul>
       </section>
+      {results.tileSets && results.tileSets.length > 0 && (
+        <section className="tile-sets" aria-labelledby={`tile-sets-${run.id}`}>
+          <h2 id={`tile-sets-${run.id}`}>{t("results.tiles")}</h2>
+          <p>{t("results.tiles_help")}</p>
+          <ul>
+            {results.tileSets.map((set) => (
+              <li key={set.name}>
+                <strong>{t(`results.tiles.${set.name}`)}</strong>
+                <span>{t("results.tiles_folder")} <code>{set.folder}</code></span>
+                {!set.complete && <span>{t("results.tiles_incomplete")}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

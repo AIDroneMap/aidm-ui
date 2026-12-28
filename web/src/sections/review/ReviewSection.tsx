@@ -109,6 +109,7 @@ export function ReviewScreen({ review, engineState, name, onName, engine, import
         <section aria-labelledby="review-outputs">
           <h2 id="review-outputs">{t("review.outputs")}</h2>
           {review.outputs.length ? <ul>{review.outputs.map((output) => <li key={output}>{t(`run_start.output.${output}`)}</li>)}</ul> : <p>{t("review.no_outputs")}</p>}
+          {review.tilesSplit && <p>{t(`review.tiles_split.${review.tilesSplit}`)}</p>}
           {review.alwaysProduced.length > 0 && <>
             <h3>{t("run_start.always_requested")}</h3>
             <p>{t("run_start.always_explain")}</p>
