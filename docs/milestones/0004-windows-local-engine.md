@@ -1,6 +1,6 @@
 # Milestone 4: the local engine on Windows
 
-Specification [#175](https://github.com/AIDroneMap/aidm-ui/issues/175) brings the local engine to Windows 11. Issue [#197](https://github.com/AIDroneMap/aidm-ui/issues/197) brings task API 2.9.0 with engine 0.5.0. Every ticket of both has merged, except this release, [#182](https://github.com/AIDroneMap/aidm-ui/issues/182). The last one, the operator guide [#215](https://github.com/AIDroneMap/aidm-ui/pull/215), merged on 28 December 2026. Its [CI run on main](https://github.com/AIDroneMap/aidm-ui/actions/runs/52265252284) passed every job.
+Specification [#175](https://github.com/AIDroneMap/aidm-ui/issues/175) brings the local engine to Windows 11. Issue [#197](https://github.com/AIDroneMap/aidm-ui/issues/197) brings task API 2.9.0 with engine 0.5.0. Every ticket of both has merged, except this release, [#182](https://github.com/AIDroneMap/aidm-ui/issues/182). The last one, the Windows start fix [#218](https://github.com/AIDroneMap/aidm-ui/pull/218), merged on 28 December 2026. Its [CI run on main](https://github.com/AIDroneMap/aidm-ui/actions/runs/52368085314) passed every job.
 
 The interface of milestone 3 (`docs/milestones/0003-desktop-class-interface.md`) stays. AIDM UI moves to version 0.3.0 with this record.
 
@@ -38,7 +38,7 @@ The interface of milestone 3 (`docs/milestones/0003-desktop-class-interface.md`)
 | #201 | [#212](https://github.com/AIDroneMap/aidm-ui/pull/212) | 28 December | Trusted cluster addresses in Preferences |
 | #202 | [#214](https://github.com/AIDroneMap/aidm-ui/pull/214) | 28 December | The cluster notice in Settings and Review |
 | #206 | [#215](https://github.com/AIDroneMap/aidm-ui/pull/215) | 28 December | The operator guide for engine 0.5.0 |
-| [#217](https://github.com/AIDroneMap/aidm-ui/issues/217) | [#218](https://github.com/AIDroneMap/aidm-ui/pull/218) | | The Windows engine starts from its separate data folder |
+| [#217](https://github.com/AIDroneMap/aidm-ui/issues/217) | [#218](https://github.com/AIDroneMap/aidm-ui/pull/218) | 28 December | The Windows engine starts from its separate data folder |
 | #182 | this record's pull request | | This record, the changelog cut and version 0.3.0 |
 
 ## How each part was tested
@@ -76,7 +76,7 @@ The first try, on the candidate `b764f73`, failed on both machines. Task API 2.9
 
 Both runs then passed on 28 December 2026. The [record](https://github.com/AIDroneMap/aidm-ui/pull/218#issuecomment-8161606396) has the details. They cover the machine check of #177, the offer of #178, the native package of #179 and the fix of #217 on a real Windows.
 
-- **Build.** Each machine built `e0ab906`, the head of #218, in release mode with Bun 1.4.4 and the `package.json` of `7011668`, which only sets the version to 0.3.0. Both executables had the SHA-256 `7e9cfdf937c572d71927f76f3344f8d3027b2938cacfbce2b94acf1fe2ca40c9`.
+- **Build.** Each machine built `e0ab906`, the head of #218, which merged with the same files, in release mode with Bun 1.4.4 and the `package.json` of `7011668`, which only sets the version to 0.3.0. Both executables had the SHA-256 `7e9cfdf937c572d71927f76f3344f8d3027b2938cacfbce2b94acf1fe2ca40c9`.
 - **System.** Windows Server 2025 Datacenter, build 26100, on an AMD EPYC 7R13 with 32 GiB provisioned. Setup names it Windows 11, because it goes by the build number. The maintainer accepted these machines for this release in [#216](https://github.com/AIDroneMap/aidm-ui/issues/216).
 - **Versions.** Task API 2.9.0 and engine 0.5.0 from the built-in manifest, sequence 2009000. No test mode.
 
