@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import recorded from "../../../../test-support/fixtures/task-api-2.9.0-options.json";
 import type { EngineOption } from "../../../../shared/engine-options.ts";
+import type { ClusterList } from "../../../../shared/cluster-address.ts";
 import { LOST_OUTPUTS, WARNING_CODES, type WarningContext } from "../../../../shared/option-warnings.ts";
 import type { SettingsDraft } from "../../../../shared/run-settings.ts";
 import { reconcileOptions } from "../../../../server/options/reconcile.ts";
@@ -70,6 +71,26 @@ test("the facts of the run reach the rules that need them", () => {
   const unknown = render({ "matcher-type": "hamming", "max-concurrency": 6, split: 20 });
   for (const code of ["warn.hamming_cpu", "warn.split"] as const) expect(unknown).not.toContain(messages[code]!);
   expect(unknown).not.toContain("more processes than");
+});
+
+test("a cluster notice sends the operator to Preferences only where the list there decides, and never repeats the address", () => {
+  const address = "http://node.example.com:3000/?token=fake-for-tests-abc123";
+  const notices = (clusterList?: ClusterList) => row(render({ "sm-cluster": address }, { ...cpu, clusterList }), "sm-cluster").match(/<div class="option-warnings".*?(?=<details)/s)![0];
+  const link = `<a href="#/preferences" target="_blank" rel="noopener">${messages["settings.cluster.preferences"]}</a>`;
+  const unlisted = notices({ heldBy: "this_computer", saved: [], applied: [] });
+  expect(unlisted).toContain(messages["warn.cluster_unlisted"]!);
+  expect(unlisted).toContain(link);
+  const waits = notices({ heldBy: "this_computer", saved: ["node.example.com:3000"], applied: [] });
+  expect(waits).toContain(messages["warn.cluster_waits"]!);
+  expect(waits).toContain(messages["preferences.cluster.apply"]!);
+  expect(waits).toContain(link);
+  const remote = notices({ heldBy: "remote_operator" });
+  expect(remote).toContain(messages["warn.cluster_remote"]!);
+  expect(remote).not.toContain("<a ");
+  const older = notices();
+  expect(older).toContain(messages["warn.cluster"]!);
+  expect(older.match(/class="notice /g)).toHaveLength(1);
+  for (const html of [unlisted, waits, remote, older]) expect(html).not.toContain("node.example.com");
 });
 
 test("the stop stage names the stage and lists what the run will not make", () => {

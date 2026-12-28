@@ -3,13 +3,14 @@ import { isLoopbackHost } from "../engines/address-rule.ts";
 import type { LinkStore } from "./link-store.ts";
 import { createHash } from "node:crypto";
 import type { ApiError } from "../../shared/api-error.ts";
+import type { ClusterList } from "../../shared/cluster-address.ts";
 import type { RunView } from "../../shared/api-types.ts";
 import { PRESET_IDS, type PresetId } from "../../shared/option-catalogue.ts";
 import { planPreset, SERVER_OUTPUT_KEYS } from "../../shared/run-plan.ts";
 import type { ProjectRunRequest, ReviewOption, RunReviewView } from "../../shared/run-review.ts";
 import type { EngineStore } from "../engines/engine-store.ts";
-import { MIN_TASK_API_VERSION } from "../../shared/api-types.ts";
-import { isSupportedVersion } from "../engines/versions.ts";
+import { CLUSTER_HOSTS_SINCE, MIN_TASK_API_VERSION } from "../../shared/api-types.ts";
+import { compareVersions, isSupportedVersion } from "../engines/versions.ts";
 import { problemFromFailure } from "../engines/problems.ts";
 import { reconcileOptions } from "../options/reconcile.ts";
 import { validateOptions } from "../options/validate.ts";
@@ -35,7 +36,7 @@ type SavedSource = SavedRunInputs | { wayIn: "link"; url: string; revision: stri
 interface Reviewed { view: RunReviewView; inputs: ReviewedInputs; options: TaskOption[]; client: TaskClient }
 interface Preparing { abort: AbortController; done: Promise<void>; cancelFailure: ApiError | null }
 interface Dependencies {
-  localEngine?: Pick<LocalEngineManager, "importPlan" | "prepareImport" | "acceptsRuns">;
+  localEngine?: Pick<LocalEngineManager, "importPlan" | "prepareImport" | "acceptsRuns" | "clusterHosts">;
   projects: ProjectStore;
   projectDeletion: ProjectDeletion;
   inputs: RunInputs;
@@ -146,10 +147,11 @@ export class ProjectRuns {
     else if (invalid) blocked = { code: "option.invalid_value", data: { name: invalid.name } };
     else if (this.deps.runs.listUnfinished().some(run => run.projectId === id && run.engineId === engineId)) blocked = { code: "project_run.already_running", data: {} };
     if (archiveUnavailable && !previousTaskMissing) blocked = { code: "run.results_not_ready", data: {} };
+    const clusterList = this.clusterList(engine.kind, info.value.version);
     const revision = createHash("sha256").update(JSON.stringify({ importMode: imported, inputs: snapshot.revision, sourceRunId, engine: engine.id, address: engine.address, version: info.value.version, engineVersion: info.value.engineVersion, limit: info.value.maxImages ?? null, reportedLimit: info.value.maxImages !== undefined, gpu, preset, reported: reported.value, options, presetName })).digest("hex");
     return { ok: true, value: { inputs: snapshot, client, options, view: {
       ...(imported ? { importMode: imported } : {}),
-      project: { id, name: project.name }, engine: { id: engine.id, name: engine.name, kind: engine.kind, info: info.value, gpu, imageLimit: info.value.maxImages ?? null, imageLimitReported: info.value.maxImages !== undefined },
+      project: { id, name: project.name }, engine: { id: engine.id, name: engine.name, kind: engine.kind, info: info.value, gpu, imageLimit: info.value.maxImages ?? null, imageLimitReported: info.value.maxImages !== undefined, ...(clusterList ? { clusterList } : {}) },
       ...(presetName !== undefined ? { presetName } : {}),
       preset, presets: PRESET_IDS.map(value => ({ id: value, departures: planPreset(value, rows).departures.map(detail) })),
       wayIn: snapshot.wayIn, photos: snapshot.wayIn === "link" ? { included: null, excluded: null, total: null, bytes: null } : { included: snapshot.photoCount, excluded: snapshot.excludedPhotoCount, total: snapshot.totalPhotoCount, bytes: snapshot.photoBytes },
@@ -159,6 +161,14 @@ export class ProjectRuns {
       }, matcherWarning: engine.kind === "local" && gpu === false && options.some(option => option.name === "matcher-type" && option.value === "hamming") ? reported.value.find(option => option.name === "matcher-type")?.help ?? null : null },
       facts, options: plan.departures.map(detail), serverSet: serverChosen(plan.effectiveOptions, rows, supported).map(detail), outputs: plan.outputs, ...(plan.tilesSplit ? { tilesSplit: plan.tilesSplit } : {}), alwaysProduced: outputFlags, revision, blocked,
     } } };
+  }
+
+  /** Who decides which clusters may receive photos. The version is the one the engine just gave, so it is the one that runs. */
+  private clusterList(kind: "local" | "remote", version: string): ClusterList | undefined {
+    if (compareVersions(version, CLUSTER_HOSTS_SINCE) < 0) return undefined;
+    if (kind === "remote") return { heldBy: "remote_operator" };
+    const hosts = this.deps.localEngine?.clusterHosts();
+    return hosts && { heldBy: "this_computer", saved: hosts.saved, applied: hosts.applied };
   }
 
   async review(id: number, engine: number, preset: PresetId, offset: number, edits: Readonly<NonNullable<ProjectRunRequest["options"]>> = [], presetName?: string, sourceRunId?: number, importMode?: ProjectRunRequest["importMode"]): Promise<Outcome<RunReviewView>> {

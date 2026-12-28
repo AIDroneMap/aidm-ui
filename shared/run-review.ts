@@ -1,3 +1,4 @@
+import type { ClusterList } from "./cluster-address.ts";
 import type { ReconciledOption } from "./engine-options.ts";
 import type { SettingsFacts } from "./run-settings.ts";
 import type { ApiError } from "./api-error.ts";
@@ -27,6 +28,8 @@ export interface RunReviewView {
     gpu: boolean | null;
     imageLimit: number | null;
     imageLimitReported: boolean;
+    /** Absent for an engine that checks no list of clusters. */
+    clusterList?: ClusterList;
   };
   preset: PresetId;
   presets: Array<{ id: PresetId; departures: ReviewOption[] }>;

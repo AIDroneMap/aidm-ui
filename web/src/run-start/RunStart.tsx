@@ -8,6 +8,7 @@ import { reconcileSettingsFile, type SettingsFile, type SettingValue, type Dropp
 import { SettingsWorkspace } from "../sections/settings/SettingsWorkspace.tsx";
 import { ReviewPlaceholder, ReviewScreen } from "../sections/review/ReviewSection.tsx";
 import { optionWarnings } from "../../../shared/option-warnings.ts";
+import { shownOptionValue } from "../../../shared/cluster-address.ts";
 import type { PresetId } from "../../../shared/option-catalogue.ts";
 import type { ImportMode, ReviewOption, RunReviewView } from "../../../shared/run-review.ts";
 import { api, asApiFailure, ApiFailure } from "../api.ts";
@@ -187,13 +188,13 @@ export function RunStart({ projectId, sourceRunId, filterInAddress = false, step
     preset: presetName ?? t(`run_start.preset.${preset}`), engineVersion: typeof info?.engineVersion === "string" ? info.engineVersion : null,
   } : null;
   const shownReview = review ?? (loading ? lastReview.current : null);
-  const warningContext = review ? { engine: { kind: review.engine.kind, gpu: review.engine.gpu, cpuCores: review.engine.info.cpuCores ?? null }, photoCount: review.photos.included } : undefined;
+  const warningContext = review ? { engine: { kind: review.engine.kind, gpu: review.engine.gpu, cpuCores: review.engine.info.cpuCores ?? null }, photoCount: review.photos.included, clusterList: review.engine.clusterList } : undefined;
   const engineSelect = <Select id="run-engine" label={t("run_start.engine")} value={engineId ?? ""} onChange={event => changeEngine(Number(event.target.value))} disabled={working}>
     {!engines.length && <option value="">{t("run_start.no_engines")}</option>}
     {engines.map(engine => <option key={engine.id} value={engine.id}>{engine.name}</option>)}
   </Select>;
   const movedList = moved.length > 0 && <section aria-label={t("run_settings.moved")}><h4>{t("run_settings.moved")}</h4><ul>{moved.map(option => <li key={option.name}>
-    <code>{option.name}</code>{" "}{t("run_settings.moved_value", { before: option.before === undefined ? t("run_settings.unavailable") : optionValue(option.before), after: option.after === undefined ? t("run_settings.unavailable") : optionValue(option.after) })}
+    <code>{option.name}</code>{" "}{t("run_settings.moved_value", { before: option.before === undefined ? t("run_settings.unavailable") : optionValue(shownOptionValue(option.name, option.before)), after: option.after === undefined ? t("run_settings.unavailable") : optionValue(shownOptionValue(option.name, option.after)) })}
     <p>{option.changes.map(change => t(change === "value" ? "run_settings.moved_value_reason" : `run_settings.moved_${change}`)).join(" ")}</p>
   </li>)}</ul></section>;
   return <section aria-labelledby="run-start-title" className={step === "settings" ? "settings-workspace-host" : "review-host"}>
@@ -211,7 +212,7 @@ export function RunStart({ projectId, sourceRunId, filterInAddress = false, step
           <h3>{t("run_presets.loaded", { name: loaded.file.preset })}</h3>
           {loaded.file.engineVersion !== (info?.engineVersion ?? null) && <p>{t("run_presets.version", { before: loaded.file.engineVersion ?? t("run_presets.unknown_version"), after: info?.engineVersion ?? t("run_presets.unknown_version") })}</p>}
         </section>}
-        {dropped.length > 0 && <section aria-label={t("run_presets.dropped")} aria-live="polite"><h3>{t("run_presets.dropped")}</h3><ul>{dropped.map(item => <li key={item.name}><code>{item.name}</code>{" "}{String(item.value)}<p>{t(`run_presets.drop.${item.reason}`)}</p></li>)}</ul></section>}
+        {dropped.length > 0 && <section aria-label={t("run_presets.dropped")} aria-live="polite"><h3>{t("run_presets.dropped")}</h3><ul>{dropped.map(item => <li key={item.name}><code>{item.name}</code>{" "}{String(shownOptionValue(item.name, item.value))}<p>{t(`run_presets.drop.${item.reason}`)}</p></li>)}</ul></section>}
         {movedList}
       </>}
       projectId={filterInAddress ? projectId : undefined}

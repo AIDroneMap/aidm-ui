@@ -9,6 +9,16 @@ A run can share its work with a cluster, and the machines of that cluster then r
 - The list stays the same when the engine is updated or goes back to an earlier version. An engine before task API 2.9.0 does not read the list, and the page says so. While the engine changes version, the page speaks of the version that was started, also before it answers.
 - The list covers the engine on this computer only. A remote engine has its own.
 
+## In Settings and Review
+
+For a run that names a cluster address, a notice under **Cluster address** in Settings and among the warnings in Review says what the engine will do with it. It appears from task API 2.9.0 on. An earlier engine checks no list, and its warning is unchanged.
+
+- For the engine on this computer, the notice compares the address with the list the running engine was started with. It tells apart an address that is allowed, one that is in no list, one that was added and waits for the next engine start, one that was removed and is still allowed until then, and a list AIDM UI does not know.
+- The comparison follows engine 0.5.0: scheme, host and port must match, `http` means port 80 and `https` port 443 when no port is given, and `https` goes with port 443 only. The option takes a name or an IPv4 address, with no username. An IPv6 address is refused there, although the list can hold one.
+- For a remote engine, the notice says that its operator decides. AIDM UI never says whether that engine allows the address.
+- The notice links to Preferences in a new tab, so the edits of the run stay. It adds no address by itself. The list comes with the review of the run, so a change made in Preferences shows after **Review and start** or **Reload review**.
+- Where Settings and Review only show the value, what follows the port is left out, because it can hold a token. An address that cannot be read shows as `...`. The field where the address is typed shows it whole.
+
 ## Evidence
 
 - `server/settings/cluster-hosts.test.ts` checks accepted and refused addresses and the environment an engine gets.
@@ -16,5 +26,8 @@ A run can share its work with a cluster, and the machines of that cluster then r
 - `server/local-engine/cluster-hosts.test.ts` checks changes across restarts, reattachment, a crash, an update and the way back, what the page shows while each is in progress, with another value in the environment.
 - `server/packages/container-package.test.ts` checks the Podman, Docker and Apple command lines. `server/runtimes/real-runtimes.test.ts` reads the environment of a program in a real Podman and a real Docker container, in CI. `server/packages/native-package.test.ts` reads the environment of a started process on Linux.
 - `web/src/preferences/ClusterHosts.browser.test.ts` drives the section by keyboard in both themes and checks contrast, focus and the live state.
+- `shared/cluster-address.test.ts` checks the comparison on the cases of the engine's own test, the saved changes that wait, and that a shown address holds no token.
+- `server/projects/project-runs.test.ts` checks what the review says about the list for a local, a remote and an earlier engine.
+- `web/src/sections/review/ClusterNotice.browser.test.ts` drives Settings and Review by keyboard in both themes: an edit, additions and removals across engine starts, a change of engine, a saved preset and a settings file.
 
 These tests use invented addresses and send no photos. They start no real engine.
