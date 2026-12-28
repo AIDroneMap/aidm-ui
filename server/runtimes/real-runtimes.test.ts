@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tarHeader } from "../images/image-archive.ts";
 import { downloadImage, localName, type BlobEntry, type DownloadedImage } from "../images/image-download.ts";
 import { systemRunner } from "../process/command-runner.ts";
+import { CLUSTER_HOSTS_VARIABLE, clusterHostsEnv } from "../settings/cluster-hosts.ts";
 import { dockerRuntime } from "./docker.ts";
 import { podmanRuntime } from "./podman.ts";
 import type { ContainerRuntime, ContainerSpec } from "./runtime.ts";
@@ -195,9 +196,16 @@ for (const id of ["podman", "docker"]) {
         memoryBytes: 256 * 1024 ** 2,
         cpus: 1,
         gpu: false,
+        env: { ...clusterHostsEnv([]), AIDM_UI_CI_LIST: "node.example.com:3000,10.0.0.5" },
         args: ["httpd", "-f", "-v", "-p", "3000", "-h", "/var/www/data"],
       };
-      const started = await runtime.start(spec);
+      // A list in the environment of aidm-ui must not reach the container.
+      const inherited = process.env[CLUSTER_HOSTS_VARIABLE];
+      process.env[CLUSTER_HOSTS_VARIABLE] = "inherited.example.com:3000";
+      const started = await runtime.start(spec).finally(() => {
+        if (inherited === undefined) delete process.env[CLUSTER_HOSTS_VARIABLE];
+        else process.env[CLUSTER_HOSTS_VARIABLE] = inherited;
+      });
       expect(started.ok).toBe(true);
       if (started.ok) expect(started.value.containerId).toMatch(/^[0-9a-f]{12,64}$/);
 
@@ -223,6 +231,14 @@ for (const id of ["podman", "docker"]) {
       await new Response(writing.stderr).text();
       expect(await writing.exited).not.toBe(0);
       expect(existsSync(join(settingsFolder, "unwanted.txt"))).toBe(false);
+
+      // The environment of the program itself: the empty list is there as empty, and a list with a comma is whole.
+      const reading = Bun.spawn([id, "exec", name, "cat", "/proc/1/environ"], { stdout: "pipe", stderr: "pipe" });
+      const environment = (await new Response(reading.stdout).text()).split("\0");
+      expect(environment.filter((entry) => entry.startsWith("AIDM_")).sort()).toEqual([
+        `${CLUSTER_HOSTS_VARIABLE}=`,
+        "AIDM_UI_CI_LIST=node.example.com:3000,10.0.0.5",
+      ]);
     }, SLOW);
 
     test("a second container under the same name is refused", async () => {

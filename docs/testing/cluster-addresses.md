@@ -14,7 +14,7 @@ A run can share its work with a cluster, and the machines of that cluster then r
 - `server/settings/cluster-hosts.test.ts` checks accepted and refused addresses and the environment an engine gets.
 - `server/settings/routes.test.ts` checks saving, the refusals and what they leave out of the answer and the log, the limit, and the refusal of a request from the network with a valid session.
 - `server/local-engine/cluster-hosts.test.ts` checks changes across restarts, reattachment, a crash, an update and the way back, with another value in the environment.
-- `server/packages/container-package.test.ts` checks the Podman, Docker and Apple command lines. `server/packages/native-package.test.ts` reads the environment of a started process on Linux.
+- `server/packages/container-package.test.ts` checks the Podman, Docker and Apple command lines. `server/runtimes/real-runtimes.test.ts` reads the environment of a program in a real Podman and a real Docker container, in CI. `server/packages/native-package.test.ts` reads the environment of a started process on Linux.
 - `web/src/preferences/ClusterHosts.browser.test.ts` drives the section by keyboard in both themes and checks contrast, focus and the live state.
 
 These tests use invented addresses and send no photos. They start no real engine.
