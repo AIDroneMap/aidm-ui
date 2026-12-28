@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { openHarness } from "../../../../server/testing/harness.ts";
 import { assetsFromFolder } from "../../../../server/http/static-assets.ts";
 import { FakeTaskApi } from "../../../../test-support/fake-task-api.ts";
+import olderOptions from "../../../../test-support/fixtures/task-api-2.7.0-options.json";
 import { browserPath } from "../../controls/browser-path.ts";
 import { startBrowser } from "../../controls/browser-start.ts";
 import { findBrowserPage } from "../../controls/browser-target.ts";
@@ -33,6 +34,7 @@ test("Settings searches, filters to changed in the address, compares and resets,
   h.settings.set("wizard.completed", true);
   const field = new FakeTaskApi({ info: { version: "2.7.0" } }); await field.start();
   const other = new FakeTaskApi({ info: { version: "2.7.0" } });
+  other.options = structuredClone(olderOptions) as typeof other.options;
   other.options.find(option => option.name === "orthophoto-resolution")!.domain = "float: 1 <= x <= 5";
   await other.start();
   h.engineStore.addRemote({ name: "Field engine", address: field.address, token: field.token });
@@ -64,7 +66,7 @@ test("Settings searches, filters to changed in the address, compares and resets,
       try { await evaluate(`new Promise((resolve,reject) => { const end=Date.now()+8000; const check=()=>(${condition})?resolve(true):Date.now()>end?reject(Error('timeout')):setTimeout(check,20);check(); })`); }
       catch { throw Error(`Waiting for ${condition}: ${await evaluate("document.querySelector('main')?.innerText")}`); }
     };
-    const KEYS: Record<string, [string, number]> = { Tab: ["Tab", 9], Enter: ["Enter", 13], Escape: ["Escape", 27], " ": ["Space", 32], ArrowRight: ["ArrowRight", 39] };
+    const KEYS: Record<string, [string, number]> = { Tab: ["Tab", 9], Enter: ["Enter", 13], Escape: ["Escape", 27], " ": ["Space", 32], ArrowRight: ["ArrowRight", 39], ArrowUp: ["ArrowUp", 38] };
     const press = async (key: keyof typeof KEYS) => {
       const [code, keyCode] = KEYS[key]!;
       await send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: keyCode, ...(key === "Enter" ? { text: "\r" } : key === " " ? { text: " " } : {}) });
@@ -144,10 +146,33 @@ test("Settings searches, filters to changed in the address, compares and resets,
     await press("Escape");
     await wait("!document.querySelector('dialog[open]') && document.querySelector('#settings-preset').value === 'quick-map' && document.querySelector('#setting-orthophoto-resolution').value === '8'");
 
+    // Point cloud quality goes up to ultra-plus by keyboard, with its cost under the row; photo detail quality has no such choice.
+    const choices = (flag: string) => evaluate<string[]>(`[...document.querySelector('#setting-${flag}').options].map(option => option.textContent)`);
+    const chosen = (flag: string) => `document.querySelector('#setting-${flag}').selectedOptions[0].textContent`;
+    expect(await choices("pc-quality")).toEqual(["ultra-plus", "ultra", "high", "medium", "low", "lowest"]);
+    expect(await choices("feature-quality")).toEqual(["ultra", "high", "medium", "low", "lowest"]);
+    await focus("#setting-pc-quality");
+    for (const value of ["high", "ultra", "ultra-plus"]) { await press("ArrowUp"); await wait(`${chosen("pc-quality")} === '${value}'`); }
+    const notice = (flag: string) => `document.querySelector('[data-option="${flag}"] .notice-warn')?.textContent`;
+    await wait(`${notice("pc-quality")} === ${JSON.stringify(words["warn.quality_point_cloud"])}`);
+    await focus("#setting-feature-quality"); await press("ArrowUp");
+    await wait(`${notice("pc-quality")} === ${JSON.stringify(words["warn.quality_both"])} && ${notice("feature-quality")} === ${JSON.stringify(words["warn.quality_both"])}`);
+    // The explanations open by keyboard and are readable.
+    await focus('[data-option="pc-quality"] .settings-more summary'); await press("Enter");
+    await wait(`document.querySelector('[data-option="pc-quality"] .settings-more').open`);
+    expect(await evaluate("audits.textContrast(document.querySelector('.settings-workspace'))")).toEqual([]);
+
     // Another engine reconciles the draft again: a value it does not accept is dropped and listed.
     await evaluate(`(el => { el.value = '${otherId}'; el.dispatchEvent(new Event('change', { bubbles: true })); return true; })(document.querySelector('#run-engine'))`);
     await wait(`document.querySelectorAll('.settings-row').length === 80 && document.querySelector('#setting-orthophoto-resolution').value === '5' && document.querySelector('section[aria-label=${JSON.stringify(words["run_settings.moved"])}]')?.textContent.includes('orthophoto-resolution')`);
     expect(await evaluate("document.querySelector('[data-option=\"orthophoto-resolution\"] .settings-row-facts').textContent")).toContain("A number from 1 to 5.");
+
+    // This engine has no ultra-plus: the row goes back to the default, the list names the change and the other quality stays.
+    expect(await choices("pc-quality")).toEqual(["ultra", "high", "medium", "low", "lowest"]);
+    expect(await evaluate(chosen("pc-quality"))).toBe("medium");
+    expect(await evaluate(chosen("feature-quality"))).toBe("ultra");
+    expect(await evaluate(`document.querySelector('section[aria-label=${JSON.stringify(words["run_settings.moved"])}]').textContent`)).toContain(words["run_settings.moved_value"]!.replace("{before}", "ultra-plus").replace("{after}", "medium"));
+    await wait(`${notice("pc-quality")} === undefined && ${notice("feature-quality")} === ${JSON.stringify(words["warn.quality_features"])}`);
 
     // A value the engine does not accept keeps Review and start disabled, with the reason beside it.
     const review = `[...document.querySelectorAll('button')].find(el => el.textContent === ${JSON.stringify(words["settings.review"])})`;

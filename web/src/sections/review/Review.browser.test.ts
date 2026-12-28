@@ -62,7 +62,7 @@ test("Review is reached from Settings by keyboard, shows the run before it start
       try { await evaluate(`new Promise((resolve,reject) => { const end=Date.now()+8000; const check=()=>(${condition})?resolve(true):Date.now()>end?reject(Error('timeout')):setTimeout(check,20);check(); })`); }
       catch { throw Error(`Waiting for ${condition}: ${await evaluate("document.querySelector('main')?.innerText")}`); }
     };
-    const KEYS: Record<string, [string, number]> = { Tab: ["Tab", 9], Enter: ["Enter", 13], " ": ["Space", 32] };
+    const KEYS: Record<string, [string, number]> = { Tab: ["Tab", 9], Enter: ["Enter", 13], " ": ["Space", 32], ArrowUp: ["ArrowUp", 38] };
     const press = async (key: keyof typeof KEYS) => {
       const [code, keyCode] = KEYS[key]!;
       await send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: keyCode, ...(key === "Enter" ? { text: "\r" } : key === " " ? { text: " " } : {}) });
@@ -84,7 +84,9 @@ test("Review is reached from Settings by keyboard, shows the run before it start
     await focus(`a[href="#/projects/${project}/settings"].button`); await press("Enter");
     await wait(`location.hash === '#/projects/${project}/settings' && document.querySelectorAll('.settings-row').length === 80`);
 
-    // Two edits by keyboard; then "Review and start" by keyboard.
+    // Four edits by keyboard; then "Review and start" by keyboard.
+    await focus("#setting-feature-quality"); await press("ArrowUp");
+    await focus("#setting-pc-quality"); for (let step = 0; step < 3; step++) await press("ArrowUp");
     await fill("#setting-orthophoto-resolution", "8");
     await fill("#setting-max-concurrency", "2");
     await wait("document.querySelector('[data-option=\"max-concurrency\"] .settings-dot')");
@@ -102,6 +104,8 @@ test("Review is reached from Settings by keyboard, shows the run before it start
     // What comes out, every changed option by plain name, flag and value, what the server sets, and the warnings.
     expect(await items(`section[aria-labelledby="review-outputs"] ul:first-of-type li`)).toContain(words["run_start.output.orthophoto"]!);
     expect(await items(`section[aria-labelledby="review-changed"] ul:first-of-type li`)).toEqual([
+      `${words["option.feature-quality.name"]} feature-quality ultra`,
+      `${words["option.pc-quality.name"]} pc-quality ultra-plus`,
       `${words["option.fast-orthophoto.name"]} fast-orthophoto ${words["run_start.yes"]}`,
       `${words["option.orthophoto-resolution.name"]} orthophoto-resolution 8`,
       `${words["option.max-concurrency.name"]} max-concurrency 2`,
@@ -109,8 +113,14 @@ test("Review is reached from Settings by keyboard, shows the run before it start
     expect(await items(`section[aria-labelledby="review-changed"] h3 + p + ul li`)).toEqual([`${words["option.tiles.name"]} tiles ${words["run_start.yes"]}`]);
     const warnings = await evaluate<string>(`document.querySelector('section[aria-labelledby="review-warnings"]').textContent`);
     expect(warnings).toContain(words["warn.fast_orthophoto"]!.replace("{skip3d}", words["option.skip-3dmodel.name"]!));
+    expect(warnings.split(words["warn.quality_both"]!)).toHaveLength(2);
     await evaluate("(installAudits => { installAudits(); return true; })(" + installAudits.toString() + ")");
-    expect(await evaluate("audits.textContrast(document.querySelector('.review'))")).toEqual([]);
+    for (const theme of ["dark", "light"]) {
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+      // Colours change over the state transition; the audit reads them once it has ended.
+      await evaluate("new Promise(resolve => setTimeout(() => resolve(true), 400))");
+      expect(await evaluate("audits.textContrast(document.querySelector('.review'))"), theme).toEqual([]);
+    }
 
     // A blocked start says why above the buttons and changes nothing else on the screen.
     const columns = await evaluate<string>("document.querySelector('.review-columns').innerHTML");
@@ -136,7 +146,7 @@ test("Review is reached from Settings by keyboard, shows the run before it start
     await wait("/^#\\/runs\\/\\d+$/.test(location.hash)");
     await eventually(async () => engine.tasks.size === 1 && [...engine.tasks.values()][0]!.committed);
     const sent = [...engine.tasks.values()][0]!.options as Array<{ name: string; value: unknown }>;
-    for (const option of [{ name: "orthophoto-resolution", value: 8 }, { name: "max-concurrency", value: 2 }, { name: "fast-orthophoto", value: true }, { name: "tiles", value: true }]) expect(sent).toContainEqual(option);
+    for (const option of [{ name: "orthophoto-resolution", value: 8 }, { name: "max-concurrency", value: 2 }, { name: "fast-orthophoto", value: true }, { name: "tiles", value: true }, { name: "feature-quality", value: "ultra" }, { name: "pc-quality", value: "ultra-plus" }]) expect(sent).toContainEqual(option);
     expect(h.runs.latestForProject(project)?.name).toBe("North block");
     expect(requests.filter(url => !url.startsWith("data:") && !url.startsWith("blob:")).every(url => url.startsWith(h.base))).toBe(true);
   } finally {

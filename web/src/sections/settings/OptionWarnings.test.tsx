@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import recorded from "../../../../test-support/fixtures/task-api-2.7.0-options.json";
+import recorded from "../../../../test-support/fixtures/task-api-2.9.0-options.json";
 import type { EngineOption } from "../../../../shared/engine-options.ts";
 import { LOST_OUTPUTS, WARNING_CODES, type WarningContext } from "../../../../shared/option-warnings.ts";
 import type { SettingsDraft } from "../../../../shared/run-settings.ts";

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import fixtureOptions from "../../../test-support/fixtures/task-api-2.7.0-options.json";
+import fixtureOptions from "../../../test-support/fixtures/task-api-2.9.0-options.json";
 import type { EngineOption } from "../../../shared/engine-options.ts";
 import { reconcileOptions } from "../../../server/options/reconcile.ts";
 import { planPreset } from "../../../shared/run-plan.ts";
