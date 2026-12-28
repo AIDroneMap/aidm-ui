@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import recorded from "../../../../test-support/fixtures/task-api-2.7.0-options.json";
+import recorded from "../../../../test-support/fixtures/task-api-2.9.0-options.json";
 import type { EngineOption } from "../../../../shared/engine-options.ts";
 import { reconcileOptions } from "../../../../server/options/reconcile.ts";
 import { resolveSettings } from "../../../../shared/run-settings.ts";

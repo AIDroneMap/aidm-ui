@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { openHarness, eventually } from "../../../server/testing/harness.ts";
 import { assetsFromFolder } from "../../../server/http/static-assets.ts";
 import { FakeTaskApi } from "../../../test-support/fake-task-api.ts";
+import olderOptions from "../../../test-support/fixtures/task-api-2.7.0-options.json";
 import { reconcileOptions } from "../../../server/options/reconcile.ts";
 import { browserPath } from "../controls/browser-path.ts";
 import { startBrowser } from "../controls/browser-start.ts";
@@ -21,7 +22,7 @@ test("presets persist, reset, export and import through the real project setting
   await Bun.write(join(publicFiles, "index.html"), '<!doctype html><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script type="module" src="/fixture.js"></script>');
   const assets = await assetsFromFolder(publicFiles);
   const engine = new FakeTaskApi(); await engine.start();
-  const other = new FakeTaskApi(); other.info.engineVersion = "0.2.0"; other.options.find(option => option.name === "orthophoto-resolution")!.domain = "float: 1 <= x <= 5"; await other.start();
+  const other = new FakeTaskApi(); other.info.engineVersion = "0.2.0"; other.options = structuredClone(olderOptions) as typeof other.options; other.options.find(option => option.name === "orthophoto-resolution")!.domain = "float: 1 <= x <= 5"; await other.start();
   let h = openHarness({ dataFolder, assets });
   const project = h.ctx.projects.create("Field", "").id;
   const firstEngine = h.engineStore.addRemote({ name: "Selected engine", address: engine.address, token: engine.token }).id;
@@ -52,6 +53,9 @@ test("presets persist, reset, export and import through the real project setting
     await wait(`document.querySelector(${JSON.stringify(nameInput)})`);
     await field("#settings-search","orthophoto-resolution");
     await field(".settings-row input","8");
+    await field("#settings-search","pc-quality");
+    await wait("document.querySelector('#setting-pc-quality')");
+    await evaluate("(el=>{el.value=String([...el.options].findIndex(option=>option.textContent==='ultra-plus'));el.dispatchEvent(new Event('change',{bubbles:true}));return true})(document.querySelector('#setting-pc-quality'))");
     await field(nameInput,"Vineyard"); await click("Save preset");
     await wait("document.body.textContent.includes('Loaded preset: Vineyard')"); await click("Review and start");
     await click("Back to settings"); await field("#settings-search","orthophoto-resolution");
@@ -63,7 +67,7 @@ test("presets persist, reset, export and import through the real project setting
     await field(nameInput,"Field map");await click("Rename preset");
     await wait("document.body.textContent.includes('Loaded preset: Field map')");
     await evaluate(`document.querySelector('#run-engine').value=${JSON.stringify(nextEngine)};document.querySelector('#run-engine').dispatchEvent(new Event('change',{bubbles:true}));true`);
-    await wait("document.querySelector('#run-engine').selectedOptions[0].textContent==='Other engine'&&document.body.textContent.includes('The value is outside this engine')&&document.body.textContent.includes('0.2.0')");
+    await wait("document.querySelector('#run-engine').selectedOptions[0].textContent==='Other engine'&&document.body.textContent.includes('The value is outside this engine')&&document.body.textContent.includes('0.2.0')&&document.body.textContent.includes('ultra-plus')");
     await evaluate(`document.querySelector('#run-engine').value=${JSON.stringify(firstEngine)};document.querySelector('#run-engine').dispatchEvent(new Event('change',{bubbles:true}));true`);
     await wait("document.querySelector('#run-engine').selectedOptions[0].textContent==='Selected engine'&&document.querySelectorAll('.settings-row').length>0");
     await click("Export settings");
@@ -72,6 +76,7 @@ test("presets persist, reset, export and import through the real project setting
     expect(Object.keys(exported).sort()).toEqual(["engineVersion","options","preset"]);
     expect(exported.preset).toBe("Field map");expect(exported.engineVersion).toBe("0.1.0");
     expect(exported.options).toContainEqual({name:"orthophoto-resolution",value:8});
+    expect(exported.options).toContainEqual({name:"pc-quality",value:"ultra-plus"});
     const saved = await (await fetch(h.base+"/api/presets")).json() as any;
     await h.stop();h=openHarness({dataFolder,assets});
     await send("Page.navigate",{url:h.base+`/?project=${project}`});
@@ -92,6 +97,7 @@ test("presets persist, reset, export and import through the real project setting
     await click("Review and start");await click("Start the run");
     await eventually(async()=>engine.tasks.size===1&&[...engine.tasks.values()][0]!.committed);
     const sent = [...engine.tasks.values()][0]!.options as Array<{ name: string; value: unknown }>;
+    expect(sent).toContainEqual({ name: "pc-quality", value: "ultra-plus" });
     const sentNames = new Set(sent.map(option => option.name));
     expect(sent).toEqual(expect.arrayContaining(exported.options.filter((option: { name: string }) => sentNames.has(option.name))));
     // What the run leaves out is at the engine's own default, so the engine does the same without it.

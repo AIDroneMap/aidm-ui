@@ -7,7 +7,7 @@ import type { PhotoPosition, ProjectPhotoFactsView, ProjectPhotoPositionsView } 
 import { embeddedThumbnail, photoBytes } from "./embedded-thumbnail.ts";
 import { captureMoment, detectFlights, type FlightPhoto } from "./flights.ts";
 import { ThumbnailCache } from "./thumbnail-cache.ts";
-import { readPhotoMetadata, type PhotoMetadata } from "./metadata.ts";
+import { readPhotoMetadata, withoutZeroFix, type PhotoMetadata } from "./metadata.ts";
 
 interface PhotoRow {
   sha256: string;
@@ -17,6 +17,11 @@ interface PhotoRow {
   readerKind: string | null;
   facts: string | null;
   excluded: number;
+}
+
+/** The cached facts of a photo, or null before the first read. Facts cached by an older version can hold a zero fix. */
+function cachedFacts(row: PhotoRow): PhotoMetadata | null {
+  return row.facts === null ? null : withoutZeroFix(JSON.parse(row.facts) as PhotoMetadata);
 }
 
 /** Caches bounded metadata reads. Images and pixel data never enter a response. */
@@ -59,7 +64,7 @@ export class PhotoStore {
 
   private flights(rows: PhotoRow[]) {
     const photos: FlightPhoto[] = rows.map(row => {
-      const metadata = row.facts === null ? null : JSON.parse(row.facts) as PhotoMetadata;
+      const metadata = cachedFacts(row);
       return { sha256: row.sha256, captureTime: metadata?.captureTime ?? null, make: metadata?.make ?? null, model: metadata?.model ?? null, excluded: row.excluded === 1 };
     });
     return detectFlights(photos);
@@ -91,7 +96,7 @@ export class PhotoStore {
     await this.prepare(projectId);
     const rows = this.rows(projectId);
     const counts = this.imports?.has(projectId) ? this.imports.counts(projectId) : this.db.query("SELECT SUM(CASE WHEN kind = 'photo' THEN 1 ELSE 0 END) AS photoAliases, COUNT(DISTINCT CASE WHEN kind = 'video' THEN sha256 END) AS videoCount FROM project_upload_aliases WHERE project_id = ?").get(projectId) as { photoAliases: number | null; videoCount: number };
-    const metadata = rows.filter(row => row.facts !== null).map(row => JSON.parse(row.facts!) as PhotoMetadata);
+    const metadata = rows.map(cachedFacts).filter(facts => facts !== null);
     const cameras = new Map<string, ProjectPhotoFactsView["cameras"][number]>();
     const bands = new Map<string, number>();
     const spans = new Map<string, Array<{ value: string; time: number }>>();
@@ -138,7 +143,7 @@ export class PhotoStore {
     const flightOf = new Map<string, string>();
     for (const flight of this.flights(rows).flights) for (const sha256 of flight.checksums) flightOf.set(sha256, flight.id);
     const photos = rows.slice(offset, offset + limit).map((row): PhotoPosition => {
-      const facts = row.facts === null ? null : JSON.parse(row.facts) as PhotoMetadata;
+      const facts = cachedFacts(row);
       return {
         sha256: row.sha256, name: row.name, make: facts?.make ?? null, model: facts?.model ?? null, flightId: flightOf.get(row.sha256) ?? null,
         latitude: facts?.latitude ?? null, longitude: facts?.longitude ?? null, altitude: facts?.altitude ?? null,

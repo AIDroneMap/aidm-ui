@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { reconcileOptions } from "../server/options/reconcile.ts";
 import { resolveSettings, rebaseSettings } from "./run-settings.ts";
+import type { EngineOption } from "./engine-options.ts";
+import released from "../test-support/fixtures/task-api-2.9.0-options.json";
+import older from "../test-support/fixtures/task-api-2.7.0-options.json";
 
 const engine = reconcileOptions([
   { name: "dsm", type: "bool", domain: "", value: "false", help: "" },
@@ -69,4 +72,14 @@ test("a preset value outside the engine schema stays invalid until explicitly co
   const corrected = resolveSettings(changed, "ground-model", { dsm: "0" }, facts);
   expect(corrected.errors).toEqual({});
   expect(corrected.overrides).toEqual([{ name: "dsm", value: 0 }]);
+});
+
+test("switching to an engine without ultra-plus goes back to its default and says so, and other qualities stay", () => {
+  const now = reconcileOptions(released as EngineOption[]), before = reconcileOptions(older as EngineOption[]);
+  const moved = (name: string, result: ReturnType<typeof rebaseSettings>) => result.moved.find((setting) => setting.name === name);
+  const switched = rebaseSettings(now, before, "custom", { "pc-quality": "ultra-plus", "feature-quality": "ultra" }, facts);
+  expect(switched.draft).toEqual({ "feature-quality": "ultra" });
+  expect(moved("pc-quality", switched)).toEqual({ name: "pc-quality", before: "ultra-plus", after: "medium", changes: ["domain", "value"] });
+  expect(moved("feature-quality", switched)).toBeUndefined();
+  expect(rebaseSettings(now, before, "custom", { "pc-quality": "ultra" }, facts).draft).toEqual({ "pc-quality": "ultra" });
 });

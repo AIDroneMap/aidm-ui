@@ -131,7 +131,7 @@ export class ProjectRuns {
     // The server's values are the defaults of the rows it used to set, so an edit there is the operator's and is sent as such.
     const rows = withServerDefaults(supported, { kind: engine.kind, gpu });
     const locked = new Set(rows.filter(option => option.locked !== null).map(option => option.name));
-    const plan = planPreset(preset, rows, edits.filter(edit => !locked.has(edit.name)));
+    const plan = planPreset(preset, rows, edits.filter(edit => !locked.has(edit.name)), snapshot.wayIn === "link" ? null : snapshot.photoCount);
     const detail = (option: { name: string; value: string | number | boolean; defaultValue: string | number | boolean }): ReviewOption => ({
       ...option, help: reported.value.find(item => item.name === option.name)?.help ?? "", unexplained: supported.find(item => item.name === option.name)?.unexplained ?? true,
     });
@@ -157,7 +157,7 @@ export class ProjectRuns {
         bands: facts ? facts.bands.length > 0 ? true : facts.pendingMetadata > 0 ? null : false : null,
         videos: facts ? facts.videoCount > 0 : null,
       }, matcherWarning: engine.kind === "local" && gpu === false && options.some(option => option.name === "matcher-type" && option.value === "hamming") ? reported.value.find(option => option.name === "matcher-type")?.help ?? null : null },
-      facts, options: plan.departures.map(detail), serverSet: serverChosen(plan.effectiveOptions, rows, supported).map(detail), outputs: plan.outputs, alwaysProduced: outputFlags, revision, blocked,
+      facts, options: plan.departures.map(detail), serverSet: serverChosen(plan.effectiveOptions, rows, supported).map(detail), outputs: plan.outputs, ...(plan.tilesSplit ? { tilesSplit: plan.tilesSplit } : {}), alwaysProduced: outputFlags, revision, blocked,
     } } };
   }
 
