@@ -8,12 +8,16 @@ A pilot's normal installation should be a download, an app to open, and the setu
 
 Open the [releases page](https://github.com/AIDroneMap/aidm-ui/releases) and follow the install steps of the newest release.
 
+On 28 December 2026 the newest release is [AIDM UI 0.2.1](https://github.com/AIDroneMap/aidm-ui/releases/tag/v0.2.1). It offers task API 2.7.0 with engine 0.2.0 at first setup, and it installs no engine on Windows. The rest of this guide describes the unreleased build on `main`, which offers task API 2.9.0 with engine 0.5.0. Use a [test download](#get-a-test-download-between-releases) to follow it before the next release.
+
+On Linux and Mac, version 0.2.1 can also find the 2.9.0 package with **Look for a newer engine now**. It then lacks the trusted cluster list and the new messages described below, and no recorded test covers that pair.
+
 | Computer | File | How to open it |
 | --- | --- | --- |
 | Apple silicon Mac | `aidm-ui-<version>-mac-apple-silicon.dmg` | Open the disk image, drag AIDM UI onto Applications, and open it from there |
 | Linux x86-64 | `aidm-ui-<version>-linux-x64` | Allow the file to run as a program in the file manager, then run it |
 | Linux arm64 | `aidm-ui-<version>-linux-arm64` | Allow the file to run as a program in the file manager, then run it |
-| Windows x64 | `aidm-ui-<version>-windows-x64.exe` | Open it, then follow the setup screens to check the computer, install the engine and try the sample job on Windows 11 |
+| Windows x64 | `aidm-ui-<version>-windows-x64.exe` | Open it. Version 0.2.1 works only with an engine on another computer |
 
 The release notes say whether the Mac app is signed by its developer. When it is not, macOS refuses to open it the first time. Choose **Done**, then open System Settings, **Privacy & Security**, and choose **Open Anyway** next to the line about AIDM UI. macOS asks for this once.
 
@@ -49,15 +53,36 @@ The local engine needs Windows 11 on x86-64 with AVX2, Linux on x86-64-v3 or ARM
 
 ### Use the released engine on this computer
 
-The current built-in offer is the published API 2.9.0 package with engine 0.5.0 and manifest sequence 2009000. A new installation gets it without a release check. AIDM UI 0.2.1 and earlier have an older built-in offer, so use a later build.
+The built-in offer on `main` is the signed [API 2.9.0](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0) package with engine 0.5.0 and manifest sequence 2009000. A new installation gets it without a release check.
 
 1. Complete the setup wizard's computer check and choose **Install on this computer**.
-2. Check the offered package version before approving its download. The offer must show 2.9.0 or a later released package. On Linux x64 and Windows it names the graphics card package when the checks of the card pass, and the processor package otherwise. Record what your installation actually offers; later releases can be newer.
+2. Check the offer before you approve the download. It must show 2.9.0 or a later released package. **Runs on** names the package, as the table below explains. Record what your installation offers.
 3. Follow any container runtime setup prompts. The wizard supports Podman or Docker on Linux and Apple's container tool on a supported Mac. Windows needs none. Approve only the installation you chose. Wait for the engine to become ready.
 4. Open **Engines** and check the reported API and engine versions. They should match the package you selected.
-5. If this is an existing test installation with an older engine, open **Engines** and use its **Update** action while it is idle. The corrected UI offers the built-in current package without a manual release check. Rebuilding the UI preserves existing data and does not silently interrupt work by replacing its installed engine. **Preferences**, **Engine updates**, **Look for a newer engine now** remains available for later releases.
 
-Signature, compatibility or installation errors are failures to investigate, not checks to bypass. The [milestone record](../milestones/0003-desktop-class-interface.md) names what has actually been exercised on each platform.
+| Computer | Package offered |
+| --- | --- |
+| Linux x86-64 | The graphics card package when the container tool can hand an NVIDIA card to the engine, otherwise the processor package. After the download, AIDM UI tests the card inside the package. When that test fails, it downloads the processor package instead. |
+| Linux arm64, Apple silicon Mac | The processor package for ARM |
+| Windows 11 x64 | The CUDA package when the NVIDIA driver answers and is version 576.57 or later, otherwise the processor package. With an older driver, the offer names both versions. Nothing tests the card after the download, and the package does not change by itself. |
+
+To keep the engine off the card, choose **Use the processor only** under **Advanced** in **Engines**. The choice applies at the next install or start.
+
+Signature, compatibility or installation errors are failures to investigate, not checks to bypass. The [milestone record](../milestones/0003-desktop-class-interface.md) names what was exercised on each platform with engine 0.2.0. With engine 0.5.0, a [new installation, the sample job, an update and the way back](https://github.com/AIDroneMap/aidm-ui/pull/208#issuecomment-8142543364) passed on Linux x86-64 with the processor package. The graphics card, Apple silicon and Windows packages of 2.9.0 have no such record yet.
+
+### Update an engine that is already installed
+
+A newer AIDM UI keeps the engine you have until you choose the update.
+
+1. Wait until no run is going on. The engine must be on and answering.
+2. Open **Engines**. Under **Engine version**, check the version offered and choose **Update**. The engine stops for a moment while it changes version.
+3. Check the versions again. Projects, settings and saved results stay.
+
+**Go back to** the earlier version stands in the same place. AIDM UI keeps one earlier version, so a new installation has none. When the new version does not get ready, AIDM UI starts the earlier one again.
+
+To ask for a later release, open **Preferences**, **Engine updates** and choose **Look for a newer engine now**.
+
+Read [what engine 0.5.0 changes](#what-engine-050-changes) before you compare new results with old ones.
 
 ### Use an engine on another computer
 
@@ -65,7 +90,18 @@ Open **Engines**, choose **Add a remote engine**, and enter its name, task API a
 
 ### Let runs use a cluster
 
-Skip this unless you have machines that share the work of a run. On the computer that runs AIDM UI, open **Preferences**, **Trusted cluster addresses**, and add the address of the cluster. Its machines may then receive your flight photos, so add only machines you trust. The engine gets the list at its next start. While no run is going on, turn it off and on again in **Engines**, then check that the address shows **In use**. When a run names a cluster, Settings and Review say whether the running engine allows its address. This needs task API 2.9.0 or later. [Trusted cluster addresses](../testing/cluster-addresses.md) has the rules.
+Skip this unless you have machines that share the work of a run. The machines of a cluster receive your flight photos, so add only machines you trust.
+
+1. On the computer that runs AIDM UI, open **Preferences**, **Trusted cluster addresses**. Another device on the network can read the list and cannot change it.
+2. Enter the name or IP address with its port, such as `node.example.com:3000`, and choose **Add address**. Leave out any username, password or path.
+3. The engine gets the list at its next start. Saving never restarts it. While no run is going on, turn the engine off and on again in **Engines**, then check that the address shows **In use**. A removed address stays in use until that start too.
+4. In the run's **Settings**, enter the address in **Cluster address**, in the **Expert** group. Settings and Review say whether the running engine allows it.
+
+An empty list allows no cluster. A run, a preset or a settings file cannot add an address to it.
+
+The list covers the engine on this computer only. The operator of a remote engine decides which addresses that engine allows, and AIDM UI cannot see that list. When an engine does not allow the address of a run, the run stops at the start.
+
+The list needs task API 2.9.0 or later. An earlier engine ignores it and can send photos to any address a run names. [Trusted cluster addresses](../testing/cluster-addresses.md) has the full rules.
 
 ## First check: the sample job
 
@@ -116,6 +152,86 @@ Choose Quick map and review the run. Photo facts can be unknown before the engin
 For a stronger preservation check, record the originals' checksums before processing and compare them after deletion. Do not require identical creation-change times: creating hard links can change ctime without changing photo contents.
 
 To test an engine on another physical computer, repeat a project run with that engine selected and record both computers. A second engine instance on one computer does not establish that result.
+
+## What engine 0.5.0 changes
+
+This section covers an update from an older engine. The engine facts come from the releases of [engine 0.4.0](https://github.com/AIDroneMap/aidm/releases/tag/v0.4.0), [engine 0.5.0](https://github.com/AIDroneMap/aidm/releases/tag/v0.5.0) and [task API 2.9.0](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0), read on 28 December 2026. The screens are those of the unreleased build on `main`.
+
+### Photos, positions and capture times
+
+- **Missing positions.** A photo at exactly latitude 0 and longitude 0 counts as a photo without GPS. Cameras often write that when they have no fix. **Photos** counts it under **Without GPS**. The run still uses such photos, unless it is split into parts.
+- **Split runs.** When **Photos per part** splits a run and at most one photo in ten has no position, the engine leaves those photos out. When more have none, it does not split the run.
+- **Missing heights.** A height that is absent or exactly 0 no longer tilts the model. The engine starts that photo at the height of the nearest photo that has one.
+- **Capture times.** A photo with no original time uses its digitized time. The time zone in the photo counts, so dates in the engine's maps and report can move to UTC. **Photos** groups flights by the same times. Stored photo facts stay as they are, so add the photos to a new project to read them by the new rules.
+- **Cameras.** The engine reads the camera angles of Skydio, Parrot Anafi and early Autel XT705 photos. It aligns the bands of a DJI Mavic 3M with the calibration in its photos. It knows the rolling shutter of the DJI Mini 5 Pro.
+- **Panoramas.** With **Camera lens type** on `auto`, the engine recognises a panorama of the whole sphere from its metadata. It does not treat a partial or cropped panorama this way. A type you choose always wins.
+- **File names on Windows.** An engine on Windows stops a run when a photo, a video or its data folder has a letter such as `é` in its name or path, unless that Windows is set to use UTF-8. The run screen names what to rename.
+
+### Ultra Plus
+
+**Point cloud quality** in **Settings** offers `ultra-plus` when the selected engine has it. When any photo is above 42 megapixels, the engine halves the target size of the depth maps for all photos. Ultra Plus skips that halving. Without such a photo it gives the same result as `ultra`.
+
+Ultra Plus takes longer and needs more memory. Settings and Review show the warning. Try it on a small flight first. The default stays `medium`.
+
+**Photo detail quality** has a separate rule for photo matching. Above 42 megapixels it is halved at every setting, and Ultra Plus does not change that.
+
+An older engine does not have this choice. When you switch to one, Settings drops the value and names it.
+
+### Calibration
+
+**Radiometric calibration** needs data that the camera writes into the photos. When no photo carries any, the engine switches calibration off, says so and goes on.
+
+### Warnings on the run screen
+
+These stand under **Reported by the engine**, with the engine's own lines. The log holds the rest.
+
+| Message | What to do |
+| --- | --- |
+| **The model is probably tilted** | Check heights and slopes before you use the results. The heights in the photos are the likely cause. The engine's own line suggests a `geo.txt` file, which AIDM UI does not take yet. |
+| **The engine left out some of the photos or videos** | Read which ones and why. Check that the results still cover your area. |
+| **Radiometric calibration was switched off** | Do not use the pixel values as measurements. |
+
+No warning is no proof that the model is level. The engine warns of a tilt only when several signs agree.
+
+### Why a survey can give other results
+
+Results of the same photos can differ from those of an older engine. Do not mix old and new results when you measure change over time. Compute both surveys with the same engine.
+
+- **Position.** All georeferenced outputs move to their true map position. The shift grows with the distance from the centre of the survey.
+- **Levelling and reconstruction.** Photos with a missing position or height are aligned in another way. Camera angles and photo pairs are computed in another way.
+- **Points far away.** Points further from the cameras than ten times the flight height are left out. The limit is never less than 200 metres. A **Boundary polygon** or **Make a boundary from camera positions** replaces this limit.
+- **Points deep down.** Stray points deep below the ground are left out, so rasters can get smaller and false depths go away. In a georeferenced survey, the engine takes the lowest height of its first, sparse reconstruction, leaving aside the lowest 1 percent of the points. The limit lies 20 metres below that, or a quarter of the flight height if that is more. **The real bottom of a deep and narrow pit or shaft can go with them.** A boundary does not change this, and no setting turns it off. The log says how many points were left out and below which height. Check that line, and the depth, before you use a pit for a volume.
+- **Orthophoto.** The simpler surface under it can come out a little different, and the orthophoto with it.
+- **Multispectral and thermal.** The bands can lie on each other in another way. Calibrated multispectral orthophotos without a thermal band mark empty areas as no data.
+
+### Compute a finished survey again
+
+Saved results never change by themselves. An update does not touch them.
+
+To compute a survey with the new engine, open the project's **Settings**, choose the preset and options, then choose **Review and start**. That starts a new task on the engine. The earlier run keeps its settings, log and saved archive, so you can compare the two.
+
+**Run again with other settings** is not the same. On the same engine it continues in the engine's copy of the earlier run, and stages that the change does not touch keep their old output.
+
+### Restart a run and wait for its results
+
+- **Retry** starts a failed or cancelled run again as a new run. From engine 0.4.0, a retry on the same engine keeps the finished stages, and the stage that was stopped starts over. The cancelled run stays cancelled.
+- An engine before 0.4.0 keeps no record of the stop. After an update, start a new run from **Settings** in place of a retry of such a run.
+- With task API 2.9.0, a quick **Retry** after a cancel can show **Waiting for the previous run to stop**. The new run starts by itself when the earlier one has ended.
+- With **Reduce disk space use**, a retry that needs a deleted file repeats the run from matching the photos.
+- Results are ready when the downloads appear, not when the engine ends. Until then the run shows **Fetching results**. If it shows **Could not fetch results.**, choose **Try fetching results again**. A cancelled run has no archive.
+
+### The two kinds of 3D Tiles
+
+Turn on **3D Tiles** in **Settings** to get files for a program that reads that format. There are two sets:
+
+| Set | Folder in the archive | What it holds |
+| --- | --- | --- |
+| **3D Tiles of the model** | `3d_tiles/model` | The surface with the photos on it. Without a full 3D model, it is the simpler model used for the orthophoto, and Review says so. |
+| **3D Tiles of the point cloud** | `3d_tiles/pointcloud` | The points |
+
+Review lists the sets the settings ask for. A run that is split into parts makes no tiles of the model, because the engine does not join the 3D models of the parts. It can still make those of the point cloud, unless **What to merge** leaves the point cloud out. **Results** names the sets that are in the archive and marks an incomplete one. Download **All results (archive)**, unpack it and open `tileset.json` from the folder. The viewers in AIDM UI do not open these files. They are not the map tiles of the orthophoto either.
+
+Calibrated multispectral runs and thermal runs now get tiles of the model too. Their values are changed to 8 bits for display, so measure in the orthophoto, not in the tiles.
 
 ## Record a pass or a failure
 
