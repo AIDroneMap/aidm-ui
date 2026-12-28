@@ -569,9 +569,10 @@ export class LocalEngineManager {
 
   /** The cluster addresses the operator trusts, next to the ones the running engine was started with. */
   clusterHosts(): ClusterHostsView {
-    const installed = this.settings.get("local.package");
     const applied = this.settings.get("local.applied");
-    const ignoresList = installed !== null && compareVersions(installed.packageVersion, CLUSTER_HOSTS_SINCE) < 0;
+    // While the engine changes version, the one that runs is not the one on record yet.
+    const version = applied?.packageVersion ?? this.settings.get("local.package")?.packageVersion;
+    const ignoresList = version !== undefined && compareVersions(version, CLUSTER_HOSTS_SINCE) < 0;
     return {
       saved: this.settings.get("local.clusterHosts"),
       applied: ignoresList ? null : (applied?.clusterHosts ?? null),
@@ -1655,7 +1656,7 @@ export class LocalEngineManager {
     // The container runs now. If recording it fails, nothing would know about it, so it is taken away again.
     try {
       this.token = engine.token;
-      this.settings.set("local.applied", { ...applied, clusterHosts });
+      this.settings.set("local.applied", { ...applied, packageVersion: installed.packageVersion, clusterHosts });
       this.store.update(engine.id, { address: started.value.address });
     } catch (error) {
       this.deps.log(`The engine started but could not be recorded: ${error instanceof Error ? error.message : String(error)}`);

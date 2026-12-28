@@ -104,9 +104,10 @@ export interface SettingValues {
   "local.clusterHosts": string[];
   /**
    * What the running local engine was started with; null when it is not running. Null memory means no cap.
-   * `clusterHosts` is absent for an engine that an earlier aidm-ui started, which knew no list.
+   * `packageVersion` is the version that was started: while the engine changes version, `local.package` is still
+   * the one before. It and `clusterHosts` are absent for an engine that an earlier aidm-ui started, which knew no list.
    */
-  "local.applied": { memoryBytes: number | null; cpus: number | null; clusterHosts?: string[] } | null;
+  "local.applied": { memoryBytes: number | null; cpus: number | null; packageVersion?: string; clusterHosts?: string[] } | null;
   /** True once the operator has finished the wizard or chosen the interface only. */
   "wizard.completed": boolean;
   /** How often to look for a newer manifest; null until the operator has answered. */

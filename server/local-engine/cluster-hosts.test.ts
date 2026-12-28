@@ -10,6 +10,7 @@ import { generateSigner, signedRelease, type TestSigner } from "../../test-suppo
 import { ACCEPTED_KEYS } from "../manifest/keys.ts";
 import { spawnEngine, type SpawnEngine } from "../packages/native-package.ts";
 import { CONTAINER_NAME } from "../packages/container-package.ts";
+import { TaskClient } from "../task-api/task-client.ts";
 import { eventually, openHarness, type Harness } from "../testing/harness.ts";
 
 // The list of trusted cluster addresses, from the route that changes it to the engine that is started with it.
@@ -59,8 +60,9 @@ function recordingSpawn() {
   return { lists, spawn };
 }
 
-function openNative(spawn: SpawnEngine, dataFolder = keptFolder()): Harness {
+function openNative(spawn: SpawnEngine, dataFolder = keptFolder(), clientFor?: NonNullable<Parameters<typeof openHarness>[0]>["clientFor"]): Harness {
   const h = openHarness({
+    ...(clientFor === undefined ? {} : { clientFor }),
     enginePollMs: 50,
     runtimes: {},
     dataFolder,
@@ -182,6 +184,44 @@ test("an update and the way back keep the list and start each version with it, a
   expect((await send(h, "POST", "/api/local-engine/rollback")).status).toBe(202);
   await untilVersion(h, "2.8.0");
   expect(lists).toEqual(["", FIRST, FIRST]);
+  expect(await list(h)).toMatchObject({ saved: [FIRST], applied: null, engine: "ignores_list" });
+}, 30_000);
+
+test("while the engine changes version, the list is judged by the version that was started and not by the one on record", async () => {
+  const { lists, spawn } = recordingSpawn();
+  // The answers of this version are held back, so a change to it cannot end.
+  let heldBack: string | null = null;
+  const h = openNative(spawn, keptFolder(), (endpoint, options) =>
+    new TaskClient(endpoint, {
+      ...options,
+      fetch: (async (input: string, init?: RequestInit) => {
+        const response = await fetch(input, init);
+        if (heldBack !== null && (await response.clone().text()).includes(`"${heldBack}"`)) throw new Error("no answer");
+        return response;
+      }) as unknown as typeof fetch,
+    }));
+  await install(h, "2.8.0");
+  await change(h, "POST", FIRST);
+  await offer(h, "2.9.0");
+  await eventually(async () => (await localView(h)).update.available?.packageVersion === "2.9.0");
+
+  /** Starts a change of version and reads what the page would show once the new engine runs and has not answered. */
+  const during = async (action: "update" | "rollback", to: string, starts: number, recorded: string) => {
+    heldBack = to;
+    expect((await send(h, "POST", `/api/local-engine/${action}`)).status).toBe(202);
+    await eventually(async () => lists.length === starts && h.settings.get("local.applied") !== null);
+    const [shown, view] = [await list(h), await localView(h)];
+    expect(view.installed?.packageVersion).toBe(recorded);
+    expect(view.update.applying).not.toBeNull();
+    expect(view.clusterHosts).toEqual({ saved: shown.saved, applied: shown.applied, engine: shown.engine });
+    heldBack = null;
+    return shown;
+  };
+  expect(await during("update", "2.9.0", 2, "2.8.0")).toMatchObject({ saved: [FIRST], applied: [FIRST], engine: "running" });
+  await untilVersion(h, "2.9.0");
+  // 2.8.0 runs, and it can send photos to any cluster address a run names.
+  expect(await during("rollback", "2.8.0", 3, "2.9.0")).toMatchObject({ saved: [FIRST], applied: null, engine: "ignores_list" });
+  await untilVersion(h, "2.8.0");
   expect(await list(h)).toMatchObject({ saved: [FIRST], applied: null, engine: "ignores_list" });
 }, 30_000);
 
