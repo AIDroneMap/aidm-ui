@@ -16,7 +16,7 @@ For a run that names a cluster address, a notice under **Cluster address** in Se
 - For the engine on this computer, the notice compares the address with the list the running engine was started with. It tells apart an address that is allowed, one that is in no list, one that was added and waits for the next engine start, one that was removed and is still allowed until then, and a list AIDM UI does not know.
 - The comparison follows engine 0.5.0: scheme, host and port must match, `http` means port 80 and `https` port 443 when no port is given, and `https` goes with port 443 only. The option takes a name or an IPv4 address, with no username. An IPv6 address is refused there, although the list can hold one.
 - For a remote engine, the notice says that its operator decides. AIDM UI never says whether that engine allows the address.
-- The notice links to Preferences in a new tab, so the edits of the run stay. It adds no address by itself. The list comes with the review of the run, so a change made in Preferences shows after **Review and start** or **Reload review**.
+- The notice links to Preferences in another tab, so the edits of the run stay. Every press uses the same tab. It adds no address by itself. The list comes with the review of the run, so a change made in Preferences shows after **Review and start** or **Reload review**.
 - Where Settings and Review only show the value, what follows the port is left out, because it can hold a token. An address that cannot be read shows as `...`. The field where the address is typed shows it whole.
 
 ## Evidence

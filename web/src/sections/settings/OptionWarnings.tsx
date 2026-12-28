@@ -17,8 +17,9 @@ export function warningText(warning: OptionWarning): ReactNode {
     <p>{t(warning.code)}</p>
     {warning.code !== "warn.cluster_unlisted" && <p>{t("preferences.cluster.apply")}</p>}
     <p>{t("settings.cluster.check_again", { settings: t("settings.review"), review: t("run_start.reload") })}</p>
-    {/* A tab of its own, because the edits of this run live in this page. */}
-    <a href="#/preferences" target="_blank" rel="noopener">{t("settings.cluster.preferences")}</a>
+    {/* Another tab, because the edits of this run live in this page. It has a name, so that every press uses the same one:
+        each open tab holds connections for its live updates, and a browser gives one server only six. */}
+    <a href="#/preferences" target="aidm-ui-preferences">{t("settings.cluster.preferences")}</a>
   </>;
   return <p>{t(warning.code, { cores: warning.data?.cores ?? "", skip3d: t("option.skip-3dmodel.name"), classify: t("option.pc-classify.name") })}</p>;
 }

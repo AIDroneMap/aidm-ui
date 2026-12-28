@@ -76,7 +76,7 @@ test("the facts of the run reach the rules that need them", () => {
 test("a cluster notice sends the operator to Preferences only where the list there decides, and never repeats the address", () => {
   const address = "http://node.example.com:3000/?token=fake-for-tests-abc123";
   const notices = (clusterList?: ClusterList) => row(render({ "sm-cluster": address }, { ...cpu, clusterList }), "sm-cluster").match(/<div class="option-warnings".*?(?=<details)/s)![0];
-  const link = `<a href="#/preferences" target="_blank" rel="noopener">${messages["settings.cluster.preferences"]}</a>`;
+  const link = `<a href="#/preferences" target="aidm-ui-preferences">${messages["settings.cluster.preferences"]}</a>`;
   const unlisted = notices({ heldBy: "this_computer", saved: [], applied: [] });
   expect(unlisted).toContain(messages["warn.cluster_unlisted"]!);
   expect(unlisted).toContain(link);

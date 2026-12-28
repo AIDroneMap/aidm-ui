@@ -85,7 +85,7 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
     const settingsNotices = "[...document.querySelectorAll('.settings-row[data-option=\"sm-cluster\"] .notice')]";
     const reviewNotices = "[...document.querySelectorAll('[aria-labelledby=\"review-warnings\"] .notice')]";
     const says = (notices: string, code: string) => `${notices}.some((notice) => notice.textContent.includes(${JSON.stringify(words[code])}))`;
-    const link = "a[href='#/preferences'][target=_blank]";
+    const link = "a[href='#/preferences'][target]";
     const openSettings = async () => {
       await send("Page.navigate", { url: "about:blank" });
       await send("Page.navigate", { url: `${h.base}/#/projects/${project}/settings` });
@@ -151,11 +151,18 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
       await reload("warn.cluster_unlisted");
     }
 
-    // The link opens another tab, so the edits of this run stay.
+    // The link opens another tab, so the edits of this run stay, and a second press uses the same tab.
     await evaluate("document.querySelector('#run-name').focus(); true");
     await tabToLink(reviewNotices);
+    const preferences = async () => (await send("Target.getTargets")).targetInfos.filter((target: { url: string }) => target.url === `${h.base}/#/preferences`) as Array<{ targetId: string }>;
     await press("Enter");
-    await eventually(async () => (await send("Target.getTargets")).targetInfos.some((target: { url: string }) => target.url === `${h.base}/#/preferences`));
+    await eventually(async () => (await preferences()).length === 1);
+    await press("Enter");
+    await Bun.sleep(500);
+    const tabs = await preferences();
+    expect(tabs).toHaveLength(1);
+    // Closed as an operator would: its live updates hold connections, of which the browser gives this server six.
+    await send("Target.closeTarget", { targetId: tabs[0]!.targetId });
     await activate(words["settings.back"]!);
     await wait(`document.querySelector('#setting-sm-cluster')?.value === ${JSON.stringify(ADDRESS)}`);
 
