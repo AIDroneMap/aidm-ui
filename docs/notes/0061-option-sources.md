@@ -43,7 +43,11 @@ The drift check keys its exception by the list it ran against, not by API versio
 
 ## The live check in CI
 
-The CI job that runs the real task API through the native package starts the released package pinned to 2.7.0, in test mode. It asks the reconciliation route and applies the drift check with the kind `"test-mode"`. The job therefore proves two things at once, that the pinned package runs and that the exception still matches the list that package bundles.
+Two CI jobs run the real task API through the native package, one on Linux and one on Windows. Both start the released package pinned to 2.9.0, in test mode. They ask the reconciliation route and apply the drift check with the kind `"test-mode"`. They also check that the bundled list offers `ultra-plus` for `pc-quality`. The Linux job starts a task with that value and reads it back from the task API.
+
+Test mode starts no engine. The task API answers from its bundled list and stands in for the processing. So the jobs prove that the pinned package installs, runs and passes options on, and that the exception still matches the bundled list. They do not prove what engine 0.5.0 does with a value.
+
+Real engine coverage is separate. The recorded 2.9.0 list above comes from engine 0.5.0 itself. A [full installation and sample run](https://github.com/AIDroneMap/aidm-ui/pull/213#issuecomment-8143303408) on 28 December 2026 processed the sample photos with engine 0.5.0 on Linux x64 with the processor package. It used the sample settings. No recorded run has processed a flight with `ultra-plus`.
 
 ## Validation
 
