@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openHarness } from "../../../../server/testing/harness.ts";
 import { assetsFromFolder } from "../../../../server/http/static-assets.ts";
-import { detailedTiff, jpeg } from "../../../../test-support/photo-metadata.ts";
+import { capturedTiff, detailedTiff, jpeg } from "../../../../test-support/photo-metadata.ts";
 import { browserPath } from "../../controls/browser-path.ts";
 import { startBrowser } from "../../controls/browser-start.ts";
 import { findBrowserPage } from "../../controls/browser-target.ts";
@@ -62,14 +62,17 @@ test("Photos takes dropped files through arrival to the grid, positions and keyb
       expect(await evaluate("document.querySelector('main').textContent")).toContain("Use a folder on this computer");
       const first = detailedTiff(true), second = detailedTiff(true);
       second.write("2024:02:29 13:34:56\0", 310);
-      const selections = [{ name: "first.tif", bytes: [...first] }, { name: "copy.tif", bytes: [...first] }, { name: "later.tif", bytes: [...second] }, { name: "no-gps.jpg", bytes: [...jpeg()] }];
+      const selections = [{ name: "first.tif", bytes: [...first] }, { name: "copy.tif", bytes: [...first] }, { name: "later.tif", bytes: [...second] }, { name: "no-gps.jpg", bytes: [...jpeg()] },
+        // A digitized time alone makes a flight, and a position of exactly zero is a missing GPS fix.
+        { name: "digitized.tif", bytes: [...capturedTiff({ 36868: "2026:10:29 09:00:00", 36882: "+02:00", 37520: "02" }, [0, 0])] }];
       await evaluate(`(() => { const data=new DataTransfer(); for(const file of ${JSON.stringify(selections)}) data.items.add(new File([new Uint8Array(file.bytes)],file.name)); document.querySelector('.drop-zone').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:data})); return true; })()`);
-      await wait("document.querySelector('.thumbnail-grid')?.children.length === 3 && document.querySelectorAll('.timeline-row').length === 2");
-      await wait("document.querySelectorAll('.thumbnail-none').length === 3");
-      await wait("document.querySelector('canvas[aria-label=\"Photo positions\"]') && document.body.textContent.includes('Without GPS: 1')");
+      await wait("document.querySelector('.thumbnail-grid')?.children.length === 4 && document.querySelectorAll('.timeline-row').length === 3");
+      await wait("document.querySelectorAll('.thumbnail-none').length === 4");
+      await wait("document.querySelector('canvas[aria-label=\"Photo positions\"]') && document.body.textContent.includes('Without GPS: 2')");
+      expect(await evaluate("document.querySelector('.timeline').textContent")).toContain("2026-10-29T09:00:00.02+02:00");
       expect(await evaluate("document.querySelector('main').textContent")).toContain("Add more photos");
       expect(await evaluate("document.querySelector('main').textContent")).toContain("Acme");
-      expect(await evaluate("document.querySelectorAll('.timeline-more').length")).toBe(2);
+      expect(await evaluate("document.querySelectorAll('.timeline-more').length")).toBe(3);
       await evaluate("[...document.querySelectorAll('summary')].find(s => s.textContent === 'Show names').click(); true");
       await wait("document.querySelector('.photo-duplicate-names')?.textContent.includes('first.tif')");
       expect(await evaluate("document.querySelector('.photo-duplicate-names').textContent")).not.toContain('copy.tif');
