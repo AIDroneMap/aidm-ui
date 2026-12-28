@@ -4,8 +4,10 @@ import { mkdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { isAbsolute, join } from "node:path";
 import type { ApiError } from "../../shared/api-error.ts";
+import { CLUSTER_HOSTS_MAX, CLUSTER_HOSTS_SINCE } from "../../shared/api-types.ts";
 import type {
   CapsRequest,
+  ClusterHostsView,
   EngineState,
   EngineView,
   InstallProgressView,
@@ -364,6 +366,7 @@ export class LocalEngineManager {
     const engine = this.store.local();
     const caps = this.capsNow();
     const limits = this.limits();
+    const applied = this.settings.get("local.applied");
 
     let state: EngineState;
     let problem: ApiError | null = this.failure;
@@ -421,10 +424,11 @@ export class LocalEngineManager {
         cpus: caps.cpus,
         maxMemoryBytes: limits.memoryBytes,
         maxCpus: limits.cpus,
-        applied: this.settings.get("local.applied"),
+        applied: applied === null ? null : { memoryBytes: applied.memoryBytes, cpus: applied.cpus },
       },
       runtime: { chosen, available: available.map((candidate) => candidate.id), preferred },
       connection: this.connectionView(),
+      clusterHosts: this.clusterHosts(),
       warnings,
       forceCpu: this.settings.get("local.forceCpu"),
       problem,
@@ -561,6 +565,35 @@ export class LocalEngineManager {
     this.settings.set("local.cpus", request.cpus);
     this.publish();
     return { ok: true };
+  }
+
+  /** The cluster addresses the operator trusts, next to the ones the running engine was started with. */
+  clusterHosts(): ClusterHostsView {
+    const applied = this.settings.get("local.applied");
+    // While the engine changes version, the one that runs is not the one on record yet.
+    const version = applied?.packageVersion ?? this.settings.get("local.package")?.packageVersion;
+    const ignoresList = version !== undefined && compareVersions(version, CLUSTER_HOSTS_SINCE) < 0;
+    return {
+      saved: this.settings.get("local.clusterHosts"),
+      applied: ignoresList ? null : (applied?.clusterHosts ?? null),
+      engine: ignoresList ? "ignores_list" : applied === null ? "not_running" : "running",
+    };
+  }
+
+  /** Adds one checked address. The engine gets it at its next start; nothing is restarted for it. */
+  addClusterHost(host: string): { ok: true } | { ok: false; error: ApiError } {
+    const saved = this.settings.get("local.clusterHosts");
+    if (saved.includes(host)) return { ok: true };
+    if (saved.length >= CLUSTER_HOSTS_MAX) return { ok: false, error: { code: "preferences.cluster_too_many", data: { max: CLUSTER_HOSTS_MAX } } };
+    this.settings.set("local.clusterHosts", [...saved, host]);
+    this.publish();
+    return { ok: true };
+  }
+
+  /** Takes one address out, from the engine's next start on. One that is not in the list is fine. */
+  removeClusterHost(host: string): void {
+    this.settings.set("local.clusterHosts", this.settings.get("local.clusterHosts").filter((saved) => saved !== host));
+    this.publish();
   }
 
   /** The processor package whatever the checks say. A start then leaves the card out too. */
@@ -1590,6 +1623,8 @@ export class LocalEngineManager {
       }
       this.settings.set("local.importFolders", importFolders);
     }
+    // Read once: what the operator changes while the engine starts waits for the start after this one.
+    const clusterHosts = this.settings.get("local.clusterHosts");
     let started: PackageResult<{ address: string; memoryCapEnforced?: boolean }> = fail("runtime.start_failed");
     for (let attempt = 1; attempt <= PORT_TRIES; attempt++) {
       let hostPort: number;
@@ -1607,6 +1642,7 @@ export class LocalEngineManager {
         engineDataFolder,
         // With the processor-only choice the card stays out, and the engine runs on the processor.
         gpu: kind.gpu && !this.settings.get("local.forceCpu"),
+        clusterHosts,
       });
       if (started.ok || started.error.code !== "runtime.port_in_use") break;
     }
@@ -1620,7 +1656,7 @@ export class LocalEngineManager {
     // The container runs now. If recording it fails, nothing would know about it, so it is taken away again.
     try {
       this.token = engine.token;
-      this.settings.set("local.applied", applied);
+      this.settings.set("local.applied", { ...applied, packageVersion: installed.packageVersion, clusterHosts });
       this.store.update(engine.id, { address: started.value.address });
     } catch (error) {
       this.deps.log(`The engine started but could not be recorded: ${error instanceof Error ? error.message : String(error)}`);

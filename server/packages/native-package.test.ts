@@ -96,6 +96,7 @@ const startOptions = {
     return join(dataFolder, "engine-data");
   },
   gpu: false,
+  clusterHosts: [] as string[],
 };
 
 function alive(pid: number): boolean {
@@ -188,6 +189,50 @@ test("a log read does not cut a line the program is still writing, and hands it 
 });
 
 
+/** The environment the running program really has, as Linux shows it. The file is empty until the program is loaded, just after the spawn. */
+async function environmentOf(pid: number): Promise<string[]> {
+  const deadline = Date.now() + 5000;
+  let environment = "";
+  while (environment === "" && Date.now() < deadline) {
+    environment = readFileSync(`/proc/${pid}/environ`, "utf8");
+    if (environment === "") await Bun.sleep(5);
+  }
+  return environment.split("\0").filter((entry) => /^aidm_allowed_cluster_hosts=/i.test(entry));
+}
+
+test.if(process.platform === "linux")("the engine gets the saved cluster addresses and never the ones aidm-ui was started with, also when the list is empty", async () => {
+  const names = ["AIDM_ALLOWED_CLUSTER_HOSTS", "Aidm_Allowed_Cluster_Hosts"];
+  const before = names.map((name) => process.env[name]);
+  try {
+    // Windows reads a variable by its name in any case, so a second spelling must not get through either.
+    for (const name of names) process.env[name] = "inherited.example.com:3000";
+    const { pkg, starts } = packageWith();
+    const wrapped = packageWith({
+      systemd: () => true,
+      wrapWatchMs: 50,
+      spawn: (argv, options) => {
+        const child = spawnEngine(argv.slice(argv.indexOf("--") + 1), options);
+        wrapped.starts.push(child.pid);
+        pids.push(child.pid);
+        return child;
+      },
+    });
+    for (const [clusterHosts, value] of [[[], ""], [["node.example.com:3000", "https://10.0.0.5"], "node.example.com:3000,https://10.0.0.5"]] as const) {
+      expect((await pkg.start({ ...startOptions, clusterHosts })).ok).toBe(true);
+      expect(await environmentOf(starts.at(-1) as number)).toEqual([`AIDM_ALLOWED_CLUSTER_HOSTS=${value}`]);
+      await pkg.stop();
+      expect((await wrapped.pkg.start({ ...startOptions, memoryBytes: GiB, clusterHosts })).ok).toBe(true);
+      expect(await environmentOf(wrapped.starts.at(-1) as number)).toEqual([`AIDM_ALLOWED_CLUSTER_HOSTS=${value}`]);
+      await wrapped.pkg.stop();
+    }
+  } finally {
+    names.forEach((name, index) => {
+      if (before[index] === undefined) delete process.env[name];
+      else process.env[name] = before[index];
+    });
+  }
+});
+
 test("the native API can read imports without mounting or restarting for each folder", async () => {
   const { pkg } = packageWith();
   expect((await pkg.start({ ...startOptions, importFolders: [] })).ok).toBe(true);
@@ -236,11 +281,11 @@ test("the program is started detached, with no input, its output in the file, an
   });
   mkdirSync(join(dataFolder, "logs"), { recursive: true });
   const outputFile = join(dataFolder, "logs", "native-engine.out");
-  spawn(["aidm-api.exe", "--config", "c.json"], { cwd: dataFolder, outputFile, windowsHide: true });
-  spawn(["aidm-api", "--config", "c.json"], { cwd: dataFolder, outputFile, windowsHide: false });
+  spawn(["aidm-api.exe", "--config", "c.json"], { cwd: dataFolder, outputFile, windowsHide: true, env: { ONE: "1" } });
+  spawn(["aidm-api", "--config", "c.json"], { cwd: dataFolder, outputFile, windowsHide: false, env: { ONE: "1" } });
   expect(given.map(([argv, options]) => ({ argv, ...options, stdout: typeof options.stdout, stderr: typeof options.stderr }))).toEqual([
-    { argv: ["aidm-api.exe", "--config", "c.json"], cwd: dataFolder, stdin: "ignore", stdout: "number", stderr: "number", detached: true, windowsHide: true },
-    { argv: ["aidm-api", "--config", "c.json"], cwd: dataFolder, stdin: "ignore", stdout: "number", stderr: "number", detached: true, windowsHide: false },
+    { argv: ["aidm-api.exe", "--config", "c.json"], cwd: dataFolder, stdin: "ignore", stdout: "number", stderr: "number", detached: true, windowsHide: true, env: { ONE: "1" } },
+    { argv: ["aidm-api", "--config", "c.json"], cwd: dataFolder, stdin: "ignore", stdout: "number", stderr: "number", detached: true, windowsHide: false, env: { ONE: "1" } },
   ]);
   expect(given[0]?.[1].stdout).toBe(given[0]?.[1].stderr as number);
 });

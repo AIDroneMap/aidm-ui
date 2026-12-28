@@ -5,11 +5,14 @@ import {
   PASSPHRASE_MIN_LENGTH,
   PORT_MAX,
   PORT_MIN,
+  type ClusterHostRequest,
+  type ClusterHostsSettingView,
   type SettingsView,
 } from "../../shared/api-types.ts";
 import { ALL_INTERFACES, LOOPBACK } from "../http/listener.ts";
 import { isLoopbackAddress } from "../auth/hook.ts";
-import { readJson, type RouteContext, type RouteTable } from "../http/route-table.ts";
+import { readJson, type RequestContext, type RouteContext, type RouteTable } from "../http/route-table.ts";
+import { checkClusterHost } from "./cluster-hosts.ts";
 import { lanAddresses } from "./network.ts";
 
 function settingsView(ctx: RouteContext, lanEnabled = ctx.settings.get("lan.enabled")): SettingsView {
@@ -42,6 +45,24 @@ function rebindSoon(ctx: RouteContext, hostname: string, undo: () => void): void
   }, REBIND_DELAY_MS);
 }
 
+function clusterHostsView(ctx: RouteContext, { client }: RequestContext): ClusterHostsSettingView {
+  return { ...ctx.localEngine.clusterHosts(), editable: isLoopbackAddress(client.address) };
+}
+
+/**
+ * The address a request to change the cluster list names. Only this computer
+ * may change it: a device on the network that knows the passphrase must not
+ * be able to send the operator's photos somewhere else. That is decided
+ * before the body is read.
+ */
+async function requestedClusterHost(req: Request, { client }: RequestContext): Promise<string | Response> {
+  if (!isLoopbackAddress(client.address)) return errorResponse(403, "preferences.cluster_local_only");
+  const parsed = await readJson(req);
+  if (!parsed.ok) return parsed.response;
+  const { host } = parsed.body as Partial<Record<keyof ClusterHostRequest, unknown>>;
+  return typeof host === "string" ? host : errorResponse(400, "api.invalid_body");
+}
+
 export function settingsRoutes(ctx: RouteContext): RouteTable {
   return {
     "/api/settings": {
@@ -58,6 +79,27 @@ export function settingsRoutes(ctx: RouteContext): RouteTable {
         const value = { enabled, url, scheme, attribution };
         ctx.settings.set("map.basemap", value);
         return Response.json(value);
+      },
+    },
+
+    "/api/settings/cluster-hosts": {
+      GET: (_req, rc) => Response.json(clusterHostsView(ctx, rc)),
+      // One address at a time, so a page that was open for a while cannot bring back one that was taken out since.
+      POST: async (req, rc) => {
+        const host = await requestedClusterHost(req, rc);
+        if (host instanceof Response) return host;
+        const checked = checkClusterHost(host);
+        if (!checked.ok) return errorResponse(400, checked.error.code, checked.error.data);
+        const added = ctx.localEngine.addClusterHost(checked.host);
+        if (!added.ok) return errorResponse(400, added.error.code, added.error.data);
+        return Response.json(clusterHostsView(ctx, rc));
+      },
+      DELETE: async (req, rc) => {
+        const host = await requestedClusterHost(req, rc);
+        if (host instanceof Response) return host;
+        // Compared with the list as it is, so whatever is in it can always be taken out.
+        ctx.localEngine.removeClusterHost(host);
+        return Response.json(clusterHostsView(ctx, rc));
       },
     },
 

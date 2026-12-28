@@ -20,6 +20,7 @@ import {
 import { excerpt } from "../app/diagnosis-log.ts";
 import { DOWNLOAD_FREE_DISK_MARGIN, IMAGE_UNPACKED_FACTOR } from "../machine/thresholds.ts";
 import { isNativePackage, type InstalledContainerPackage, type InstalledPackage } from "../settings/settings.ts";
+import { clusterHostsEnv } from "../settings/cluster-hosts.ts";
 import type { FreeBytes } from "../machine/disk.ts";
 import { IN_IMAGE_CHECK_TIMEOUT_MS, inImageFailed, parseGpuListing } from "../machine/gpu.ts";
 import type { ManifestVariant } from "../manifest/schema.ts";
@@ -342,6 +343,7 @@ export class ContainerPackage implements EnginePackage {
       memoryBytes: options.memoryBytes,
       cpus: options.cpus,
       gpu: options.gpu,
+      env: clusterHostsEnv(options.clusterHosts),
       // The token is in the config file. Every user of the computer can read
       // this command line, and the runtime's inspect command shows it.
       args: ["--config", `${ENGINE_CONFIG_FOLDER_IN_CONTAINER}/${ENGINE_CONFIG_FILE_NAME}`],

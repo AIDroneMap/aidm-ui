@@ -63,6 +63,10 @@ Signature, compatibility or installation errors are failures to investigate, not
 
 Open **Engines**, choose **Add a remote engine**, and enter its name, task API address and token. Choose **Test connection**, then save it. Select that engine in each run's review. The AIDM UI server must be able to reach it. The browser does not connect directly to the engine, and the token stays on the server.
 
+### Let runs use a cluster
+
+Skip this unless you have machines that share the work of a run. On the computer that runs AIDM UI, open **Preferences**, **Trusted cluster addresses**, and add the address of the cluster. Its machines may then receive your flight photos, so add only machines you trust. The engine gets the list at its next start. While no run is going on, turn it off and on again in **Engines**, then check that the address shows **In use**. This needs task API 2.9.0 or later. [Trusted cluster addresses](../testing/cluster-addresses.md) has the rules.
+
 ## First check: the sample job
 
 1. The setup wizard offers the sample job as its last step. Once the sample has run, it is in **Projects**, **Sample project**, **Runs**; before that, open **Preferences** and choose **Run the setup wizard again**. Check the dataset information, then select the ready engine.

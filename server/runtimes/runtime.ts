@@ -56,8 +56,20 @@ export interface ContainerSpec {
   cpus: number | null;
   /** Pass the graphics card through: Docker `--gpus all`, Podman `--device nvidia.com/gpu=all`. */
   gpu: boolean;
+  /**
+   * Set inside the container, over the image's own variables. Always written
+   * as NAME=value, also when the value is empty: a bare name would take the
+   * value from the environment of aidm-ui. Other users of the computer can
+   * read it, so no secret goes here.
+   */
+  env?: Record<string, string>;
   /** Arguments after the image name. */
   args: string[];
+}
+
+/** The `--env` flags of a container, which Podman, Docker and Apple's tool read the same way. */
+export function envArgs(spec: ContainerSpec): string[] {
+  return Object.entries(spec.env ?? {}).flatMap(([name, value]) => ["--env", `${name}=${value}`]);
 }
 
 /** A container that runs one command and is removed. It has no ports, mounts or caps. */

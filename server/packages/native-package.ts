@@ -30,6 +30,7 @@ import { DOWNLOAD_FREE_DISK_MARGIN } from "../machine/thresholds.ts";
 import type { ManifestVariant } from "../manifest/schema.ts";
 import { DEFAULT_COMMAND_TIMEOUT_MS, lineSplitter, type CommandRunner } from "../process/command-runner.ts";
 import { splitWindowsCommandLine } from "../process/windows-command-line.ts";
+import { withClusterHosts } from "../settings/cluster-hosts.ts";
 import type { NativeProcess, Settings } from "../settings/settings.ts";
 import { fail, ok, type EnginePackage, type PackageResult, type PackageStartOptions, type PackageStatus } from "./engine-package.ts";
 
@@ -81,12 +82,15 @@ export interface SpawnedEngine {
   exited: Promise<number>;
 }
 
-export type SpawnEngine = (argv: string[], options: { cwd: string; outputFile: string; windowsHide: boolean }) => SpawnedEngine;
+type Environment = Record<string, string | undefined>;
+
+/** `env` is the whole environment of the program. */
+export type SpawnEngine = (argv: string[], options: { cwd: string; outputFile: string; windowsHide: boolean; env: Environment }) => SpawnedEngine;
 
 /** The part of Bun.spawn that starts the engine; a test records what it is given. */
 export type SpawnProcess = (
   argv: string[],
-  options: { cwd: string; stdin: "ignore"; stdout: number; stderr: number; detached: true; windowsHide: boolean },
+  options: { cwd: string; stdin: "ignore"; stdout: number; stderr: number; detached: true; windowsHide: boolean; env: Environment },
 ) => { pid: number; exited: Promise<number>; unref(): void };
 
 /**
@@ -108,6 +112,7 @@ export function engineSpawner(spawn: SpawnProcess = (argv, options) => Bun.spawn
         detached: true,
         // On Windows the task API would otherwise open a console window of its own.
         windowsHide: options.windowsHide,
+        env: options.env,
       });
       child.unref();
       return { pid: child.pid, exited: child.exited };
@@ -459,7 +464,7 @@ export class NativePackage implements EnginePackage {
 
     let started: SpawnedEngine;
     try {
-      started = this.launch(wrapped ? scope : program, options.engineDataFolder);
+      started = this.launch(wrapped ? scope : program, options);
     } catch (error) {
       return fail("runtime.start_failed", { reason: errorCode(error) ?? "spawn" });
     }
@@ -474,7 +479,7 @@ export class NativePackage implements EnginePackage {
         deps.log(`Starting the engine inside a systemd scope failed (${this.leftBehind()}). It is started without a memory limit.`);
         deps.children.delete(started.pid);
         try {
-          started = this.launch(program, options.engineDataFolder);
+          started = this.launch(program, options);
         } catch (error) {
           return fail("runtime.start_failed", { reason: errorCode(error) ?? "spawn" });
         }
@@ -497,10 +502,16 @@ export class NativePackage implements EnginePackage {
   }
 
   /** Starts the program and notes it, so that this run of aidm-ui knows it is ours. */
-  private launch(argv: string[], cwd: string): SpawnedEngine {
+  private launch(argv: string[], options: PackageStartOptions): SpawnedEngine {
     const { deps } = this;
     // The API keeps its data and temporary folders relative to where it runs.
-    const child = (deps.spawn ?? spawnEngine)(argv, { cwd, outputFile: this.outputFile, windowsHide: this.platform === "win32" });
+    const child = (deps.spawn ?? spawnEngine)(argv, {
+      cwd: options.engineDataFolder,
+      outputFile: this.outputFile,
+      windowsHide: this.platform === "win32",
+      // A scope of systemd runs the program with the environment it is started with, so this holds for both ways.
+      env: withClusterHosts(process.env, options.clusterHosts),
+    });
     const state: ChildState = { exitCode: null };
     deps.children.set(child.pid, state);
     void child.exited.then(
