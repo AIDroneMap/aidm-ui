@@ -61,7 +61,7 @@ test("the info a test changes is what the next request sees", async () => {
   expect(body.cpuCores).toBe(8);
 });
 
-test("the options route serves the recorded 2.7.0 engine list whatever version it stands in for", async () => {
+test("the options route serves the recorded 2.9.0 engine list whatever version it stands in for", async () => {
   const namesOf = async (instance: FakeTaskApi) => {
     const list = (await (await fetch(`${instance.address}/options?token=fake-token`)).json()) as Array<{ name: string }>;
     return list.map((option) => option.name);

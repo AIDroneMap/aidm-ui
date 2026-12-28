@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { parseSettingsFile, reconcileSettingsFile } from "./settings-file.ts";
 import { reconcileOptions } from "../server/options/reconcile.ts";
+import type { EngineOption } from "./engine-options.ts";
+import released from "../test-support/fixtures/task-api-2.9.0-options.json";
+import older from "../test-support/fixtures/task-api-2.7.0-options.json";
 
 test("a settings file round trips only option values, preset name and engine version", () => {
   const file = { options: [{ name: "dsm", value: true }, { name: "orthophoto-resolution", value: 8 }], preset: "Field map", engineVersion: "0.1.0" };
@@ -41,4 +44,12 @@ test("engine reconciliation resets an invalid edit to the supported saved baseli
   const changed = rebaseSettings(old, next, "custom", { "orthophoto-resolution": "9" }, { bands: null, videos: null }, { previous: values, next: values });
   expect(changed.draft).toEqual({});
   expect(changed.moved).toContainEqual({ name: "orthophoto-resolution", before: 9, after: 8, changes: ["domain", "value"] });
+});
+
+test("a file with ultra-plus loads whole on an engine that offers it and names it as dropped on one that does not", () => {
+  const file = parseSettingsFile({ options: [{ name: "feature-quality", value: "ultra" }, { name: "pc-quality", value: "ultra-plus" }], preset: "Large sensor", engineVersion: "0.5.0" })!;
+  expect(reconcileSettingsFile(file, reconcileOptions(released as EngineOption[]))).toEqual({ values: file.options, dropped: [] });
+  expect(reconcileSettingsFile(file, reconcileOptions(older as EngineOption[]))).toEqual({
+    values: [{ name: "feature-quality", value: "ultra" }], dropped: [{ name: "pc-quality", value: "ultra-plus", reason: "domain" }],
+  });
 });

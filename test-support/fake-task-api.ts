@@ -1,8 +1,8 @@
 import { readdir } from "node:fs/promises";
-// Recorded from a released API 2.7.0 package (tag v2.7.0, commit 967a4e7) running the released
-// engine 0.2.0 in its CPU container image, live mode, on a disposable Linux x64 machine.
+// Recorded from the released API 2.9.0 CPU container image running the released engine 0.5.0,
+// live mode, on a disposable Linux x64 machine.
 // See docs/notes/0061-option-sources.md for the list a test-mode package bundles instead.
-import engineOptions from "./fixtures/task-api-2.7.0-options.json";
+import engineOptions from "./fixtures/task-api-2.9.0-options.json";
 import type { EngineOption } from "../shared/engine-options.ts";
 
 // A stand-in for the engine's task API (aidm-api 2.5.0), for tests. It answers
@@ -67,7 +67,7 @@ export interface FakeRequest {
 
 export class FakeTaskApi {
   info: FakeInfo;
-  /** The option list the stand-in serves: the recorded 2.7.0 engine list, whatever version it stands in for. */
+  /** The option list the stand-in serves: the recorded 2.9.0 engine list, whatever version it stands in for. */
   options: EngineOption[];
   createError: string | null = null;
   token: string;

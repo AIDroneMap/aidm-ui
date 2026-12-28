@@ -7,7 +7,8 @@ import { FakeTaskApi } from "../../test-support/fake-task-api.ts";
 import { openHarness, eventually, type Harness } from "../testing/harness.ts";
 import type { RunReviewView } from "../../shared/run-review.ts";
 import type { RunView } from "../../shared/api-types.ts";
-import recordedOptions from "../../test-support/fixtures/task-api-2.7.0-options.json";
+import recordedOptions from "../../test-support/fixtures/task-api-2.9.0-options.json";
+import olderOptions from "../../test-support/fixtures/task-api-2.7.0-options.json";
 
 let h: Harness;
 let api: FakeTaskApi;
@@ -371,7 +372,7 @@ test("map tiles, the process count and GPU use take the server's value only whil
   const row = (name: string) => untouched.view.settings?.options.find(option => option.name === name);
   expect(row("tiles")?.defaultValue).toBe(true);
   expect(row("no-gpu")?.defaultValue).toBe(true);
-  expect(row("max-concurrency")?.defaultValue).toBe(8);
+  expect(row("max-concurrency")?.defaultValue).toBe(16);
   expect(untouched.sent).toContainEqual({ name: "tiles", value: true });
   expect(untouched.sent).toContainEqual({ name: "no-gpu", value: true });
   expect(untouched.sent.map(option => option.name)).not.toContain("max-concurrency");
@@ -423,6 +424,17 @@ test("the options the engine reads as a request go only when changed, and the fo
   expect(edited.sent.map(option => option.name).sort()).toEqual(recordedOptions.map(option => option.name).filter(name => name !== "no-gpu").sort());
 });
 
+test("Review counts the photos to tell whether a run with 3D Tiles may split", async () => {
+  await upload("one.jpg", Buffer.from("photo one")); await upload("two.jpg", Buffer.from("photo two"));
+  const tiles = { name: "3d-tiles", value: true };
+  const whole = (await sentWith([tiles, { name: "split", value: 2 }])).view;
+  expect(whole.outputs).toEqual(expect.arrayContaining(["3d-tiles-model", "3d-tiles-point-cloud"]));
+  expect(whole).not.toHaveProperty("tilesSplit");
+  const split = (await sentWith([tiles, { name: "split", value: 1 }])).view;
+  expect(split.outputs).toContain("3d-tiles-point-cloud"); expect(split.outputs).not.toContain("3d-tiles-model");
+  expect(split.tilesSplit).toBe("point-cloud");
+});
+
 test("edited review exposes reconciled schema and refuses invalid or unoffered settings", async () => {
   api.options.push({ name: "new-setting", type: "int", domain: "integer: 1 <= x <= 4", value: "2", help: "Engine-only help" });
   const value = await (await review()).json() as RunReviewView;
@@ -444,6 +456,25 @@ test("edited review exposes reconciled schema and refuses invalid or unoffered s
     expect(started.status).toBe(400);
   }
   expect(api.tasks.size).toBe(0);
+});
+
+test("ultra-plus is sent as chosen, and an engine without it refuses it before a task is created", async () => {
+  await upload("photo.jpg");
+  const options = [{ name: "feature-quality", value: "ultra" }, { name: "pc-quality", value: "ultra-plus" }];
+  const { view, sent } = await sentWith(options);
+  expect(view.options.map(({ name, value, defaultValue }) => ({ name, value, defaultValue }))).toEqual([
+    { name: "feature-quality", value: "ultra", defaultValue: "high" }, { name: "pc-quality", value: "ultra-plus", defaultValue: "medium" },
+  ]);
+  for (const option of options) expect(sent).toContainEqual(option);
+
+  // The same engine later answers with an older list, as after going back to an older package.
+  api.options = structuredClone(olderOptions) as typeof api.options;
+  const tasks = api.tasks.size;
+  const started = await request("POST", `/api/projects/${project}/runs`, { engineId: engine, preset: "custom", name: "Older", revision: view.revision, options });
+  expect(started.status).toBe(400);
+  expect((await started.json()).error).toMatchObject({ code: "option.invalid_value", data: { name: "pc-quality" } });
+  expect(api.tasks.size).toBe(tasks);
+  expect((await sentWith([])).sent).toContainEqual({ name: "pc-quality", value: "medium" });
 });
 
 test("the engine matcher warning is quoted only for hamming on a CPU-only local engine", async () => {

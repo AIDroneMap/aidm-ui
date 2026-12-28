@@ -19,6 +19,7 @@ import {
   type RuntimeResult,
 } from "../server/runtimes/runtime.ts";
 import { FakeTaskApi } from "./fake-task-api.ts";
+import builtin from "../server/manifest/builtin/2.9.0.json";
 import published from "./fixtures/api-2.7.0-manifest.json";
 import { recordedText } from "./scripted-runner.ts";
 
@@ -233,11 +234,13 @@ export class FakeRuntime implements ContainerRuntime {
     // The real task API exits with status 1 when it cannot read its config file.
     // The fake does the same: the container is created and is already stopped.
     const config = readConfigToken(spec);
-    const released = Object.values(published.variants).some((variant) => spec.image === `${variant.image}@${variant.digest}`);
-    const version = this.versionOf?.(spec.image) ?? (released ? published.packageVersion : undefined);
+    const release = [builtin, published].find((manifest) =>
+      Object.values(manifest.variants).some((variant) => "digest" in variant && spec.image === `${variant.image}@${variant.digest}`),
+    );
+    const version = this.versionOf?.(spec.image) ?? release?.packageVersion;
     const api = new FakeTaskApi({
       token: config === undefined ? "fake-token" : (config ?? ""),
-      info: { ...(version === undefined ? {} : { version }), ...(released ? { engineVersion: published.engineVersion } : {}), ...(readConfig(spec)?.imagesRoot ? { imagesPath: true } : {}) },
+      info: { ...(version === undefined ? {} : { version }), ...(release === undefined ? {} : { engineVersion: release.engineVersion }), ...(readConfig(spec)?.imagesRoot ? { imagesPath: true } : {}) },
     });
     api.inputPath = path => {
       const mount = spec.mounts.find(mount => path === mount.containerPath);

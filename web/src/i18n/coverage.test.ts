@@ -118,6 +118,17 @@ test("catalogue coverage fails on an entry in two places or none, a missing fact
   }
 });
 
+test("matching and depth maps each explain the 42 megapixel rule, and only depth maps have ultra-plus", () => {
+  const matching = messages["option.feature-quality.when"]!, depthMaps = messages["option.pc-quality.when"]!;
+  for (const text of [matching, depthMaps]) expect(text).toContain("above 42 megapixels");
+  expect(depthMaps).toContain("ultra-plus");
+  expect(matching).not.toContain("ultra-plus");
+});
+
+test("what only a newer engine does names the version it starts from", () => {
+  for (const key of ["option.camera-lens.when", "option.radiometric-calibration.when", "option.optimize-disk-space.cost", "warn.disk_space"]) expect(messages[key], key).toContain("engine 0.5.0");
+});
+
 test("groups, affects tags and presets have words and reasons match departures", () => {
   expect(OPTION_GROUPS).toHaveLength(9);
   expect(messages["catalogue.unexplained"]?.trim()).toBeTruthy();

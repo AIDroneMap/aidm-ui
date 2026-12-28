@@ -23,6 +23,7 @@ function useNow(ticking: boolean): number {
 export function runStateWords(run: RunView): string {
   if (run.step === "link") return t("run.linking");
   if (run.step === "results") return t("run.results_fetching");
+  if (run.engineWait) return t("run.state.engine_wait");
   return t((RUN_STATES as readonly string[]).includes(run.state) ? `run.state.${run.state}` : "run.state.unknown");
 }
 
@@ -30,11 +31,12 @@ export function runStateWords(run: RunView): string {
  * The top of the run screen: the run's name, its engine, its state and the
  * elapsed time, with Cancel while the run is unfinished. The elapsed time is
  * the engine's own processing time; before the engine reports one, the time
- * since the run was created, counted on this computer's clock.
+ * since the run was created, counted on this computer's clock. The task API
+ * counts the wait for an earlier engine as processing, so then it is not shown.
  */
 export function RunHeader({ run, level, back, cancelling, onCancel }: { run: RunView; level: 1 | 2; back?: ReactNode; cancelling: boolean; onCancel: () => void }) {
   const finished = isFinished(run);
-  const processingTime = run.processingTime ?? null;
+  const processingTime = run.engineWait ? null : run.processingTime ?? null;
   const now = useNow(!finished && (processingTime === null || processingTime < 0));
   const elapsed = elapsedOf({ state: run.state, processingTime, createdAt: run.createdAt }, now);
   const Heading = level === 1 ? "h1" : "h2";

@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { lstat, realpath, rm } from "node:fs/promises";
 import type { RunLogView, RunView } from "../../shared/api-types.ts";
 import { failureOf, failureRange, stagesOf, type RunFailureView, type RunStageView, type StageAnnouncement } from "../../shared/run-stages.ts";
+import { isEngineWait, noteWarning, savedWarnings, type RunWarningView } from "../../shared/run-warnings.ts";
 import type { EngineRecord, EngineStore } from "../engines/engine-store.ts";
 import type { UnreachableLines } from "../task-api/unreachable-lines.ts";
 import { readLogJson, stageStarted, summaryFromOutput, summaryLine } from "./run-summary.ts";
@@ -74,6 +75,10 @@ interface Timing {
   processingTime: number | null;
   /** Every line of the log that started a stage, with when aidm-ui saw it. */
   announced: StageAnnouncement[];
+  /** What the engine's latest start reported that the operator should know. */
+  warnings: RunWarningView[];
+  /** True while the last line held says that the task waits for the engine of its last attempt to end. */
+  engineWait: boolean;
 }
 
 /** Follows the tasks of runs on their engines, saves what they report, and tells whoever listens. */
@@ -225,6 +230,7 @@ export class RunTracker {
     if (this.stopped) return;
     const existing = this.runs.get(runId);
     if (existing !== null && isFinished(existing.state)) return;
+    if (existing !== null && patch.restartedAtLine != null) this.forgetAttempt(runId);
     const { step, download, upload, queueCount, ...saved } = patch;
     const live = this.liveOf(runId);
     if (queueCount !== undefined) live.queueCount = queueCount;
@@ -282,6 +288,8 @@ export class RunTracker {
       problem: run.problem,
       restarted: run.restarted,
       restartedAtLine: run.restartedAtLine,
+      warnings: timing.warnings.filter((warning) => warning.line >= (run.restartedAtLine ?? 0)),
+      engineWait: timing.engineWait && (run.state === "queued" || run.state === "processing"),
       resultsAvailable: results?.state === "ready",
       ...(results ? { results } : {}),
       createdAt: run.createdAt,
@@ -306,15 +314,22 @@ export class RunTracker {
   }
 
   /**
-   * The run's stage announcements and processing time, read once: from the
-   * file kept next to the log, or for a run that has none yet, from the stage
-   * lines of its log, whose times are then unknown.
+   * The run's stage announcements, processing time and warnings, read once:
+   * from the file kept next to the log, or what that file lacks for an older
+   * run, from the run's log. The times of its stages are then unknown.
    */
   private timingOf(runId: number): Timing {
     let timing = this.timings.get(runId);
     if (timing === undefined) {
-      timing = readTiming(this.timingPath(runId)) ?? { processingTime: null, announced: announcedIn(this.readFile(runId)) };
+      const saved = readTiming(this.timingPath(runId));
+      if (saved?.warnings) timing = { ...saved, warnings: saved.warnings };
+      else {
+        const text = this.readFile(runId);
+        timing = { processingTime: null, announced: saved?.announced ?? announcedIn(text), ...saved, ...warningsIn(text, this.runs.get(runId)?.restartedAtLine ?? 0) };
+      }
       this.timings.set(runId, timing);
+      // The log is read for this once, not again after every start of aidm-ui.
+      if (saved !== null && saved.warnings === null) this.saveTiming(runId);
     }
     return timing;
   }
@@ -374,14 +389,18 @@ export class RunTracker {
     return join(this.dataFolder, "runs", String(runId), "log.txt");
   }
 
-  /** The engine started the task over, so its output begins again from its line 0, at the end of what we hold. */
-  /** The processing time of the attempt before it no longer counts, until the new one reports its own. */
-  private markRestart(runId: number): void {
+  /** What the attempt before a restart reported no longer counts, until the new one reports its own. */
+  private forgetAttempt(runId: number): void {
     const timing = this.timingOf(runId);
-    if (timing.processingTime !== null) {
-      timing.processingTime = null;
-      this.saveTiming(runId);
-    }
+    if (timing.processingTime === null && timing.warnings.length === 0 && !timing.engineWait) return;
+    timing.processingTime = null;
+    timing.warnings = [];
+    timing.engineWait = false;
+    this.saveTiming(runId);
+  }
+
+  /** The engine started the task over, so its output begins again from its line 0, at the end of what we hold. */
+  private markRestart(runId: number): void {
     this.update(runId, { restarted: true, restartedAtLine: this.lineCount(runId) });
   }
 
@@ -427,7 +446,7 @@ export class RunTracker {
     return lines;
   }
 
-  /** Saves the lines and notes the stages they start. True when one starts a stage. */
+  /** Saves the lines and notes the stages they start and what they warn of. True when that changes what the run shows. */
   private saveLines(runId: number, lines: string[]): boolean {
     const timing = this.timingOf(runId);
     const before = this.lineCount(runId);
@@ -437,15 +456,22 @@ export class RunTracker {
     appendFileSync(path, lines.map((line) => `${line.replace(/[\r\n]+/g, " ")}\n`).join(""));
     this.lineCounts.set(runId, before + lines.length);
     const at = new Date().toISOString();
-    let started = false;
+    let changed = false;
     lines.forEach((line, index) => {
+      if (noteWarning(timing.warnings, line, before + index)) changed = true;
       const name = stageStarted(line);
       if (name === null) return;
       timing.announced.push({ name, line: before + index, at });
-      started = true;
+      changed = true;
     });
-    if (started) this.saveTiming(runId);
-    return started;
+    // Any line after the wait, also an empty one, comes from the new engine.
+    const engineWait = isEngineWait(lines.at(-1) ?? "");
+    if (engineWait !== timing.engineWait) {
+      timing.engineWait = engineWait;
+      changed = true;
+    }
+    if (changed) this.saveTiming(runId);
+    return changed;
   }
 
   /** A run that was being prepared when aidm-ui stopped cannot go on. */
@@ -559,7 +585,7 @@ export class RunTracker {
       return;
     }
     const newLines = held > 0 ? output.value.slice(1) : output.value;
-    let stageStartedNow = false;
+    let linesChangedRun = false;
 
     following.failedPolls = 0;
     following.notFoundPolls = 0;
@@ -570,7 +596,7 @@ export class RunTracker {
         if (stage !== null && !following.stageSeen.some((seen) => seen.name === stage)) following.stageSeen.push({ name: stage, at });
       }
       const from = this.lineCount(runId);
-      stageStartedNow = this.saveLines(runId, newLines);
+      linesChangedRun = this.saveLines(runId, newLines);
       this.emit(runId, { type: "log", lines: newLines, from });
     }
 
@@ -586,7 +612,7 @@ export class RunTracker {
     const queueCount = queue?.ok ? queue.value.queueCount : null;
     if (before.state !== state || before.progress !== progress || before.engineMessage !== message || this.live.get(runId)?.queueCount !== queueCount) {
       this.update(runId, { state, progress, engineMessage: message, queueCount });
-    } else if (timeMoved || stageStartedNow) {
+    } else if (timeMoved || linesChangedRun) {
       this.emit(runId, { type: "run", run: this.viewOf(before) });
     }
   }
@@ -617,7 +643,8 @@ export class RunTracker {
   }
 }
 
-function readTiming(path: string): Timing | null {
+/** What the file next to the log holds. Its warnings are null when an older aidm-ui wrote it. */
+function readTiming(path: string): (Omit<Timing, "warnings"> & { warnings: RunWarningView[] | null }) | null {
   try {
     if (!existsSync(path)) return null;
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<Timing> | null;
@@ -626,7 +653,7 @@ function readTiming(path: string): Timing | null {
     if (!(processingTime === null || typeof processingTime === "number") || !Array.isArray(announced)) return null;
     const valid = announced.every((item: Partial<StageAnnouncement> | null) =>
       typeof item?.name === "string" && typeof item.line === "number" && (item.at === null || typeof item.at === "string"));
-    return valid ? { processingTime, announced } : null;
+    return valid ? { processingTime, announced, warnings: savedWarnings(parsed?.warnings), engineWait: parsed?.engineWait === true } : null;
   } catch {
     return null;
   }
@@ -639,6 +666,23 @@ function announcedIn(text: string): StageAnnouncement[] {
     const name = stageStarted(line);
     return name === null ? [] : [{ name, line: index, at: null }];
   });
+}
+
+/** What the lines of a saved log from line number `from` on warn of, and whether the last one is a wait. */
+function warningsIn(text: string, from: number): Pick<Timing, "warnings" | "engineWait"> {
+  const warnings: RunWarningView[] = [];
+  let last = "";
+  let line = 0;
+  for (let at = 0; at < text.length; line++) {
+    const newline = text.indexOf("\n", at);
+    const end = newline === -1 ? text.length : newline;
+    if (line >= from) {
+      last = text.slice(at, end);
+      noteWarning(warnings, last, line);
+    }
+    at = end + 1;
+  }
+  return { warnings, engineWait: isEngineWait(last) };
 }
 
 /** Lines in a log file's text: every line ends with a newline, and a last one that does not still counts. */

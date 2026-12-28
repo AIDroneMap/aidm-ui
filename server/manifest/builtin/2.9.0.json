@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "sequence": 2009000,
+  "packageVersion": "2.9.0",
+  "engineVersion": "0.5.0",
+  "minimumUiVersion": "0.1.0",
+  "variants": {
+    "linux-amd64-cpu": {
+      "kind": "container",
+      "image": "ghcr.io/aidronemap/aidm-api",
+      "digest": "sha256:d5868b3c96153291a2e7e5c51fe6f910aef1dd954d43393af6f389f15a2eadb4",
+      "size": 579529472,
+      "gpu": false,
+      "taskApiSocket": true
+    },
+    "linux-arm64-cpu": {
+      "kind": "container",
+      "image": "ghcr.io/aidronemap/aidm-api",
+      "digest": "sha256:6bfb93827f2b20db432eb16254c53f6e769169183278295a3042c037c3b27f8c",
+      "size": 516092083,
+      "gpu": false,
+      "taskApiSocket": true
+    },
+    "linux-amd64-gpu": {
+      "kind": "container",
+      "image": "ghcr.io/aidronemap/aidm-api",
+      "digest": "sha256:85f2d7ef77b865e60c6ccb181f79d0b2890b3a2072a3a432562ee1ba6dfcb92d",
+      "size": 4019666112,
+      "gpu": true,
+      "taskApiSocket": true
+    },
+    "windows-x64": {
+      "kind": "native",
+      "url": "https://github.com/AIDroneMap/aidm-api/releases/download/v2.9.0/aidm-native-2.9.0-windows-x64.tar.gz",
+      "size": 722224937,
+      "sha256": "37a5942a8225f9154d57a96c47f1ce91d25f525e820e486332ddf57f81060395",
+      "gpu": false
+    },
+    "windows-x64-cuda": {
+      "kind": "native",
+      "url": "https://github.com/AIDroneMap/aidm-api/releases/download/v2.9.0/aidm-native-2.9.0-windows-x64-cuda.tar.gz",
+      "size": 750346358,
+      "sha256": "b3a2f1d10a7695fca9a4cb9a0dcf44e384503d25db9e0c8a32f1ad0ad557459a",
+      "gpu": true,
+      "minimumDriverVersion": "576.57"
+    }
+  }
+}

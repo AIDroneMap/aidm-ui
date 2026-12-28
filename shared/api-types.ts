@@ -1,5 +1,6 @@
 import type { ApiError } from "./api-error.ts";
 import type { RunFailureView, RunStageView } from "./run-stages.ts";
+import type { RunWarningView } from "./run-warnings.ts";
 
 // Shapes of the JSON the server and the interface exchange.
 
@@ -149,10 +150,20 @@ export interface RunDownloadView {
   lastRetry: ApiError | null;
 }
 
+/** One set of 3D Tiles found in a run's archive. A set the engine did not finish is not complete. */
+export interface TileSetView {
+  name: "model" | "point-cloud";
+  /** The set's folder inside the archive. */
+  folder: string;
+  complete: boolean;
+}
+
 export interface RunResultsView {
   state: "fetching" | "ready" | "failed" | "deleted";
   archiveSize: number | null;
   outputs: Array<{ name: string; size: number }>;
+  /** Absent when the archive holds no 3D Tiles. */
+  tileSets?: TileSetView[];
 }
 
 export interface RunView {
@@ -192,6 +203,10 @@ export interface RunView {
   processingTime?: number | null;
   /** The engine's stages in order, each with its state and when aidm-ui saw it start. */
   stages?: RunStageView[];
+  /** What the engine reported in its latest start that changes how to use the results, or why it refused the photos. */
+  warnings?: RunWarningView[];
+  /** True while the engine reports that this run waits for the engine of the attempt before it to end. */
+  engineWait?: boolean;
   /** Where a failed run stopped, and which lines of its log show it. Null unless the run failed. */
   failure?: RunFailureView | null;
 }

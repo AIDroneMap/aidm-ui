@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeTaskApi } from "../../test-support/fake-task-api.ts";
@@ -169,4 +169,65 @@ test("a restart seen only in the output keeps the time of the info read before i
   expect((await view(id)).processingTime).toBeNull();
   await Bun.sleep(100);
   expect((await view(id)).processingTime).toBeNull();
+});
+
+const TILT = "[WARNING] The cameras of the model lean about 12 degrees to the same side. If the photos look straight down, their heights are probably wrong and have tilted the model. To leave the heights out, run the job again with a geo.txt file.";
+const SKIPPED = "[WARNING] photo.tif will not be used: its name ends in .tif, but the file is not a TIFF";
+const UNKNOWN = "[WARNING] A warning this interface does not know";
+
+test("a completed run carries what the engine warned of, also after a restart of aidm-ui, and an unknown line stays in the log", async () => {
+  const { id, uuid } = await queuedRun();
+  const output = ["[INFO]    Running dataset stage", SKIPPED, UNKNOWN, TILT];
+  api.setTask(uuid, { statusCode: 40, processingTime: 8000, output });
+  await eventually(async () => h.runs.get(id)?.state === "completed");
+  const warnings = [
+    { code: "run.warning.inputs_left_out", data: {}, lines: [SKIPPED], more: false, line: 1 },
+    { code: "run.warning.tilted_model", data: { degrees: 12 }, lines: [TILT], more: false, line: 3 },
+  ];
+  expect((await view(id)).warnings).toEqual(warnings as RunView["warnings"]);
+  await h.stop(); h = openHarness({ dataFolder: folder, runPollMs: 10 });
+  expect((await view(id)).warnings).toEqual(warnings as RunView["warnings"]);
+  expect(h.tracker.log(id, 0).lines).toEqual(output);
+});
+
+test("a run kept from before the warnings were saved takes those of its latest start from its log", async () => {
+  const { id, uuid } = await queuedRun();
+  api.setTask(uuid, { statusCode: 20, processingTime: 9000, output: ["[INFO]    Running dataset stage", TILT] });
+  await eventually(async () => (await view(id)).warnings?.length === 1);
+  api.setTask(uuid, { processingTime: 1000, output: [SKIPPED] });
+  await eventually(async () => (await view(id)).restartedAtLine === 2);
+  api.setTask(uuid, { statusCode: 40, processingTime: 2000 });
+  await eventually(async () => h.runs.get(id)?.state === "completed");
+  await h.stop();
+  const file = join(folder, "runs", String(id), "stages.json");
+  const { processingTime, announced } = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ processingTime, announced }));
+  h = openHarness({ dataFolder: folder, runPollMs: 10 });
+  const run = await view(id);
+  expect(run.warnings).toEqual([{ code: "run.warning.inputs_left_out", data: {}, lines: [SKIPPED], more: false, line: 2 }]);
+  expect(run.processingTime).toBe(2000);
+  // Once read from the log, they are kept with the times.
+  expect(JSON.parse(readFileSync(file, "utf8")).warnings).toEqual(run.warnings);
+});
+
+test("after the engine restarts the run, the warnings of the attempt before it are gone and its lines stay", async () => {
+  const { id, uuid } = await queuedRun();
+  api.setTask(uuid, { statusCode: 20, processingTime: 9000, output: ["[INFO]    Running dataset stage", TILT] });
+  await eventually(async () => (await view(id)).warnings?.length === 1);
+  api.setTask(uuid, { statusCode: 10, processingTime: -1, output: [] });
+  await eventually(async () => (await view(id)).restartedAtLine === 2);
+  expect((await view(id)).warnings).toEqual([]);
+  expect(h.tracker.log(id, 0).lines).toContain(TILT);
+  await h.stop(); h = openHarness({ dataFolder: folder, runPollMs: 10 });
+  expect((await view(id)).warnings).toEqual([]);
+});
+
+test("a listener hears of a warning when nothing else changed", async () => {
+  const { id, uuid } = await queuedRun();
+  api.setTask(uuid, { statusCode: 20, processingTime: 5000, progress: 30, output: ["reading"] });
+  await eventually(async () => (await view(id)).processingTime === 5000);
+  const events: RunEvent[] = [];
+  h.tracker.subscribe(id, (event) => events.push(event));
+  api.setTask(uuid, { output: ["reading", SKIPPED] });
+  await eventually(async () => events.some((event) => event.type === "run" && event.run.warnings?.[0]?.code === "run.warning.inputs_left_out"));
 });
