@@ -93,9 +93,11 @@ Open **Engines**, choose **Add a remote engine**, and enter its name, task API a
 Skip this unless you have machines that share the work of a run. The machines of a cluster receive your flight photos, so add only machines you trust.
 
 1. On the computer that runs AIDM UI, open **Preferences**, **Trusted cluster addresses**. Another device on the network can read the list and cannot change it.
-2. Enter the name or IP address with its port, such as `node.example.com:3000`, and choose **Add address**. Leave out any username, password or path.
+2. Enter the full address of the cluster, such as `http://node.example.com:3000`, and choose **Add address**. Use a name or an IPv4 address. Start with `https://` only for port 443, and with `http://` for every other port. Leave out any username, password or path.
 3. The engine gets the list at its next start. Saving never restarts it. While no run is going on, turn the engine off and on again in **Engines**, then check that the address shows **In use**. A removed address stays in use until that start too.
-4. In the run's **Settings**, enter the address in **Cluster address**, in the **Expert** group. Settings and Review say whether the running engine allows it.
+4. In the run's **Settings**, open the **Expert** group and enter the same address, `http://node.example.com:3000` in this example, in **Cluster address**. Here `http://` or `https://` is required. The list in Preferences also takes `node.example.com:3000`, but a run with that address stops at the start.
+5. Set **Photos per part** to less than the number of photos. Only a run that is split into parts uses the cluster.
+6. Read the notice under **Cluster address**, or among the warnings in Review. It says whether the running engine allows the address. After a change in Preferences or an engine start, the notice stays as it was until you check again. Wait until the engine is ready, then choose **Review and start** in Settings or **Reload review** in Review. Neither starts the run.
 
 An empty list allows no cluster. A run, a preset or a settings file cannot add an address to it.
 
@@ -200,7 +202,7 @@ Results of the same photos can differ from those of an older engine. Do not mix 
 - **Position.** All georeferenced outputs move to their true map position. The shift grows with the distance from the centre of the survey.
 - **Levelling and reconstruction.** Photos with a missing position or height are aligned in another way. Camera angles and photo pairs are computed in another way.
 - **Points far away.** Points further from the cameras than ten times the flight height are left out. The limit is never less than 200 metres. A **Boundary polygon** or **Make a boundary from camera positions** replaces this limit.
-- **Points deep down.** Stray points deep below the ground are left out, so rasters can get smaller and false depths go away. In a georeferenced survey, the engine takes the lowest height of its first, sparse reconstruction, leaving aside the lowest 1 percent of the points. The limit lies 20 metres below that, or a quarter of the flight height if that is more. **The real bottom of a deep and narrow pit or shaft can go with them.** A boundary does not change this, and no setting turns it off. The log says how many points were left out and below which height. Check that line, and the depth, before you use a pit for a volume.
+- **Points deep down.** Stray points deep below the ground are left out, so rasters can get smaller and false depths go away. In a georeferenced survey, the engine takes the lowest height of its first, sparse reconstruction, leaving aside the lowest 1 percent of the points. The limit lies 20 metres below that, or a quarter of the flight height if that is more. There is no such limit when the engine cannot work out the flight height, or when the coordinate system of the survey is not in metres. Ground control points in feet still get the limit, because the engine converts them to metres. **The real bottom of a deep and narrow pit or shaft can go with them.** A boundary does not change this, and no setting turns it off. When the limit is used, the log says how many points were left out and below which height. Check that line, and the depth, before you use a pit for a volume.
 - **Orthophoto.** The simpler surface under it can come out a little different, and the orthophoto with it.
 - **Multispectral and thermal.** The bands can lie on each other in another way. Calibrated multispectral orthophotos without a thermal band mark empty areas as no data.
 
