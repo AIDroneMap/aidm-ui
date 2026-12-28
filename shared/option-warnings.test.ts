@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import recorded from "../test-support/fixtures/task-api-2.9.0-options.json";
 import type { EngineOption } from "./engine-options.ts";
 import { OPTION_CATALOGUE, type OptionValue } from "./option-catalogue.ts";
+import { CLUSTER_ANSWERS, type ClusterAnswer, type ClusterList } from "./cluster-address.ts";
 import { optionWarnings, WARNING_CODES, type OptionWarning, type WarningContext } from "./option-warnings.ts";
 import { resolveSettings } from "./run-settings.ts";
 import { reconcileOptions } from "../server/options/reconcile.ts";
@@ -15,6 +16,19 @@ function warnings(changes: Record<string, OptionValue>, at: WarningContext = con
   return optionWarnings(options, { ...defaults, ...changes }, at);
 }
 const codes = (changes: Record<string, OptionValue>, at?: WarningContext) => warnings(changes, at).map((warning) => warning.code);
+
+const ENTRY = "node.example.com:3000";
+/** The list that gives each answer to the address of ENTRY, or the address that gives it with any list. */
+const CLUSTER_CASES: Array<[ClusterAnswer, ClusterList, string?]> = [
+  ["address", { heldBy: "remote_operator" }, ENTRY],
+  ["scheme_port", { heldBy: "remote_operator" }, `https://${ENTRY}`],
+  ["remote", { heldBy: "remote_operator" }],
+  ["unknown", { heldBy: "this_computer", saved: [ENTRY], applied: null }],
+  ["allowed", { heldBy: "this_computer", saved: [ENTRY], applied: [ENTRY] }],
+  ["removed", { heldBy: "this_computer", saved: [], applied: [ENTRY] }],
+  ["waits", { heldBy: "this_computer", saved: [ENTRY], applied: [] }],
+  ["unlisted", { heldBy: "this_computer", saved: [], applied: [] }],
+];
 
 /** Each rule of section 6.5 of the desktop-class proposal: a combination it fires on, and near misses it stays silent on. */
 const RULES: Array<{ code: OptionWarning["code"]; fires: Record<string, OptionValue>; rows: string[]; silent: Array<Record<string, OptionValue>>; at?: WarningContext }> = [
@@ -34,6 +48,9 @@ const RULES: Array<{ code: OptionWarning["code"]; fires: Record<string, OptionVa
   { code: "warn.rerun_from", fires: { "rerun-from": "odm_meshing" }, rows: ["rerun-from"], silent: [{ "rerun-from": "" }] },
   { code: "warn.split", fires: { split: 40 }, rows: ["split", "split-overlap"], silent: [{ split: 120 }, { split: 999999 }] },
   { code: "warn.cluster", fires: { "sm-cluster": "http://cluster.example.org:3000" }, rows: ["sm-cluster"], silent: [{ "sm-cluster": "None" }, { "sm-cluster": "" }] },
+  ...CLUSTER_CASES.map(([answer, clusterList, address = "http://node.example.com:3000"]) => ({
+    code: `warn.cluster_${answer}` as const, fires: { "sm-cluster": address }, rows: ["sm-cluster"], at: { ...context, clusterList }, silent: [{ "sm-cluster": "None" }, { "sm-cluster": "" }],
+  })),
   { code: "warn.disk_space", fires: { "optimize-disk-space": true }, rows: ["optimize-disk-space"], silent: [{ "optimize-disk-space": false }] },
   { code: "warn.resolution_capped", fires: { "orthophoto-resolution": 2 }, rows: ["orthophoto-resolution"], silent: [{ "orthophoto-resolution": 5 }, { "orthophoto-resolution": 10 }, { "orthophoto-resolution": 2, "ignore-gsd": true }] },
   { code: "warn.no_ground_control", fires: { "use-exif": true }, rows: ["use-exif"], silent: [{ "use-exif": false }] },
@@ -43,8 +60,8 @@ test("the engine defaults raise no warning", () => {
   expect(warnings({})).toEqual([]);
 });
 
-test("there are seventeen rules, and the quality rule has a text for each raised option and one for both", () => {
-  expect(WARNING_CODES).toHaveLength(19);
+test("there are seventeen rules, the quality rule has three texts and the cluster rule one more for each answer of the engine", () => {
+  expect(WARNING_CODES).toHaveLength(19 + CLUSTER_ANSWERS.length);
   expect(new Set(RULES.map((rule) => rule.code))).toEqual(new Set(WARNING_CODES));
 });
 
@@ -66,6 +83,13 @@ test("the hamming warning needs a local engine that is known to use the CPU", ()
 test("the process count warning needs the cores the engine reports, and says how many", () => {
   expect(codes({ "max-concurrency": 64 }, { ...context, engine: { ...context.engine, cpuCores: null } })).not.toContain("warn.processes_over_cores");
   expect(warnings({ "max-concurrency": 17 }).find((warning) => warning.code === "warn.processes_over_cores")?.data).toEqual({ cores: 16 });
+});
+
+test("the engine contacts a cluster only when it does not refuse the address", () => {
+  const both = CLUSTER_CASES.filter(([, clusterList, address = `http://${ENTRY}`]) => codes({ "sm-cluster": address }, { ...context, clusterList }).includes("warn.cluster")).map(([answer]) => answer);
+  expect(both).toEqual(["remote", "unknown", "allowed", "removed"]);
+  // Without a list, as for an engine before 2.9.0, the warning is the one it always was.
+  expect(codes({ "sm-cluster": `http://${ENTRY}` })).toEqual(["warn.cluster"]);
 });
 
 test("the split warning needs the photo count", () => {

@@ -1,14 +1,18 @@
 // Section 6.5 of docs/proposals/0001-desktop-class-interface.md. Each rule comes from the engine's own
 // post-parse rules or help text: https://github.com/AIDroneMap/aidm/blob/68c643965349e7e0bb5e2a0595bcbeca645c70fe/modules/config.py
+import { CLUSTER_ANSWERS, CLUSTER_REFUSALS, clusterAnswer, type ClusterAnswer, type ClusterList } from "./cluster-address.ts";
 import type { OptionValue } from "./option-catalogue.ts";
 import { RUN_STAGES } from "./run-stages.ts";
 
-/** The code of each warning, which is also its key in the translation file. The quality rule has three. */
+const clusterCode = <A extends ClusterAnswer>(answer: A) => `warn.cluster_${answer}` as const;
+
+/** The code of each warning, which is also its key in the translation file. The quality rule has three, and the cluster rule one per answer of the engine. */
 export const WARNING_CODES = [
   "warn.fast_orthophoto", "warn.mesh_makes_model", "warn.ground_classifies", "warn.cutline_crop", "warn.ignore_gsd",
   "warn.quality_point_cloud", "warn.quality_features", "warn.quality_both", "warn.hamming_cpu", "warn.planar",
   "warn.processes_over_cores", "warn.nothing_to_view", "warn.end_with", "warn.rerun_from", "warn.split",
   "warn.cluster", "warn.disk_space", "warn.resolution_capped", "warn.no_ground_control",
+  ...CLUSTER_ANSWERS.map(clusterCode),
 ] as const;
 export type WarningCode = (typeof WARNING_CODES)[number];
 
@@ -29,6 +33,8 @@ export type WarningContext = {
   engine: { kind: "local" | "remote" | null; gpu: boolean | null; cpuCores: number | null };
   /** Null when the photos are not counted before the run, as for a linked archive. */
   photoCount: number | null;
+  /** Absent when the engine checks no list of clusters, or when that is unknown. */
+  clusterList?: ClusterList;
 };
 
 /** A notice shown under each of its rows. It never blocks the run. */
@@ -73,7 +79,12 @@ export function optionWarnings(options: readonly { name: string; defaultValue: O
   const split = value("split");
   if (typeof split === "number" && context.photoCount !== null && split < context.photoCount) warn("warn.split", ["split", "split-overlap"]);
   const cluster = value("sm-cluster");
-  if (changed("sm-cluster") && typeof cluster === "string" && cluster.trim() !== "" && cluster !== "None") warn("warn.cluster", ["sm-cluster"]);
+  if (changed("sm-cluster") && typeof cluster === "string" && cluster.trim() !== "" && cluster !== "None") {
+    const answer = context.clusterList && clusterAnswer(cluster, context.clusterList);
+    if (answer) warn(clusterCode(answer), ["sm-cluster"]);
+    // An engine that refuses the address never contacts it.
+    if (!answer || !CLUSTER_REFUSALS.has(answer)) warn("warn.cluster", ["sm-cluster"]);
+  }
   if (on("optimize-disk-space")) warn("warn.disk_space", ["optimize-disk-space"]);
   // Without a measured ground sampling distance, a value finer than the engine default is the one the cap may reach.
   const capped = on("ignore-gsd") ? [] : [...(on("dsm") || on("dtm") ? ["dem-resolution"] : []), "orthophoto-resolution"].filter(below);

@@ -493,6 +493,26 @@ test("the engine matcher warning is quoted only for hamming on a CPU-only local 
   expect(((await (await review()).json()) as RunReviewView).settings?.matcherWarning).toBeNull();
 });
 
+test("review names who decides which clusters may receive photos, from the version the engine gives and the list it was started with", async () => {
+  const list = async () => ((await (await review()).json()) as RunReviewView).engine.clusterList;
+  // An engine before 2.9.0 checks no list.
+  api.info.version = "2.7.0";
+  expect(await list()).toBeUndefined();
+  api.info.version = "2.9.0";
+  expect(await list()).toEqual({ heldBy: "remote_operator" });
+
+  h.settings.set("local.clusterHosts", ["saved.example.com:3000"]);
+  // The list of this computer says nothing about a remote engine.
+  expect(await list()).toEqual({ heldBy: "remote_operator" });
+  useLocalEngine(false);
+  h.settings.set("local.package", { ...h.settings.get("local.package")!, packageVersion: "2.9.0" });
+  expect(await list()).toEqual({ heldBy: "this_computer", saved: ["saved.example.com:3000"], applied: null });
+  h.settings.set("local.applied", { memoryBytes: 1024 ** 3, cpus: 1, packageVersion: "2.9.0", clusterHosts: ["running.example.com:3000"] });
+  expect(await list()).toEqual({ heldBy: "this_computer", saved: ["saved.example.com:3000"], applied: ["running.example.com:3000"] });
+  api.info.version = "2.7.0";
+  expect(await list()).toBeUndefined();
+});
+
 test("edited review body is bounded and a changed engine domain is rechecked before start", async () => {
   for (const options of [null, {}, [{ name: "dsm", value: {} }], [{ name: "dsm", value: true, extra: 1 }], Array.from({ length: 257 }, () => ({ name: "dsm", value: true }))]) {
     expect((await request("POST", `/api/projects/${project}/run-review`, { engineId: engine, preset: "quick-map", options })).status).toBe(400);

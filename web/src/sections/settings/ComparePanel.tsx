@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { shownOptionValue } from "../../../../shared/cluster-address.ts";
 import type { ReconciledOption } from "../../../../shared/engine-options.ts";
 import type { SettingsDraft } from "../../../../shared/run-settings.ts";
 import { Button } from "../../controls/Button.tsx";
@@ -50,7 +51,7 @@ export function ComparePanel({ mode, onMode, presetName, options, draft, resolve
       columns={{ name: t("settings.compare.option"), from: t(defaults ? "settings.compare.default_column" : "settings.compare.preset_column"), to: t("settings.compare.value_column") }}
       rows={rows.map((row) => {
         const option = byName.get(row.name)!;
-        return { id: row.name, name: nameOf(option), code: row.name, from: valueText(row.reference), to: valueText(row.value), resetLabel: t(defaults ? "settings.compare.reset_default" : "settings.compare.reset_preset", { name: nameOf(option) }) };
+        return { id: row.name, name: nameOf(option), code: row.name, from: valueText(shownOptionValue(row.name, row.reference)), to: valueText(shownOptionValue(row.name, row.value)), resetLabel: t(defaults ? "settings.compare.reset_default" : "settings.compare.reset_preset", { name: nameOf(option) }) };
       })}
       onReset={disabled ? undefined : (name) => { onChange(resetRow(mode, byName.get(name)!, draft, resolved)); keepFocus(); }}
       empty={t(defaults ? "settings.compare.none_defaults" : "settings.compare.none_preset")}

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { EngineState } from "../../../../shared/api-types.ts";
+import { shownOptionValue } from "../../../../shared/cluster-address.ts";
 import type { OptionWarning } from "../../../../shared/option-warnings.ts";
 import type { ReviewOption, RunReviewView } from "../../../../shared/run-review.ts";
 import { ApiFailure } from "../../api.ts";
@@ -36,7 +37,7 @@ function Options({ options }: { options: readonly ReviewOption[] }) {
     return <li key={option.name}>
       <span className="review-option-name">{missing ? option.name : name}</span>{" "}
       <code>{option.name}</code>{" "}
-      <span className="review-option-value">{valueText(option.value)}</span>
+      <span className="review-option-value">{valueText(shownOptionValue(option.name, option.value))}</span>
       {(missing || option.unexplained) && <p className="review-option-help">{t("run_start.unexplained", { help: option.help })}</p>}
     </li>;
   })}</ul>;

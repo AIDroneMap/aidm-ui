@@ -49,6 +49,12 @@ test("an option the catalogue does not know shows its engine name and help", () 
   expect(html).toContain(words["run_start.unexplained"]!.replace("{help}", "Engine help"));
 });
 
+test("a cluster address is listed without its token", () => {
+  const html = render({ ...view, options: [{ name: "sm-cluster", value: "http://node.example.com:3000/?token=fake-for-tests-abc123", defaultValue: "None", help: "", unexplained: false }] });
+  expect(html).toContain('<span class="review-option-value">http://node.example.com:3000/...</span>');
+  expect(html).not.toContain("fake-for-tests-abc123");
+});
+
 test("Review names each 3D Tiles set and explains a split only when the run may split", () => {
   const whole = render({ ...view, outputs: ["orthophoto", "3d-tiles-model", "3d-tiles-point-cloud"] });
   for (const set of ["model", "point-cloud"] as const) expect(whole).toContain(`<li>${words[`run_start.output.3d-tiles-${set}`]}</li>`);

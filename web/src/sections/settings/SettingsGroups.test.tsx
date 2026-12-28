@@ -99,3 +99,14 @@ test("a warning sits under its row from the run's values, describes the row's co
   expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Review and start<\/button>/);
   expect(render()).not.toContain(escaped(words["warn.disk_space"]!));
 });
+
+test("the cluster address field hides a password and offers to replace the address, and leaves a plain address editable", () => {
+  const hidden = row(render({ draft: { "sm-cluster": "http://user:fake-for-tests-abc123@node.example.com:3000" } }), "sm-cluster");
+  expect(hidden).not.toContain("fake-for-tests-abc123");
+  expect(hidden).toMatch(/<input[^>]*readOnly=""[^>]*value="\.\.\."/i);
+  expect(hidden).toContain(words["settings.cluster.replace"]!);
+  const plain = row(render({ draft: { "sm-cluster": "http://node.example.com:3000" } }), "sm-cluster");
+  expect(plain).toContain('value="http://node.example.com:3000"');
+  expect(plain).not.toMatch(/readonly/i);
+  expect(plain).not.toContain(words["settings.cluster.replace"]!);
+});
