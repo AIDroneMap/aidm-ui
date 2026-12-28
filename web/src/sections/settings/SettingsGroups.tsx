@@ -10,6 +10,7 @@ import { TextField } from "../../controls/TextField.tsx";
 import { Toggle } from "../../controls/Toggle.tsx";
 import { IconLock } from "../../icons/icons.tsx";
 import { t } from "../../i18n/translate.ts";
+import { ClusterAddressField } from "./ClusterAddressField.tsx";
 import { changedFromDefault, engineWords, optionRange, shownValue, type Resolved, type RowGroup } from "./settings-view.ts";
 
 export const nameOf = (option: ReconciledOption) => option.unexplained ? option.name : t(`option.${option.name}.name`);
@@ -74,6 +75,7 @@ function OptionRow({ option, options, draft, resolved, facts, disabled, searchin
       {option.domain.findIndex((choice) => choice === value) < 0 && <option value="-1">{String(value ?? "")}</option>}
       {option.domain.map((choice, index) => <option key={index} value={String(index)}>{String(choice)}</option>)}
     </Select>
+    : option.name === "sm-cluster" ? <ClusterAddressField {...common} value={String(value ?? "")} onChange={(address) => onChange(option.name, address)} />
     : <TextField {...common} type="text" inputMode={option.type === "int" ? "numeric" : option.type === "float" ? "decimal" : undefined} value={String(value ?? "")} onChange={(event) => onChange(option.name, event.currentTarget.value)} />;
   return <div className={`settings-row${nested ? " settings-row-nested" : ""}${changed ? " settings-row-changed" : ""}`} data-option={option.name}>
     <div className="settings-row-head">

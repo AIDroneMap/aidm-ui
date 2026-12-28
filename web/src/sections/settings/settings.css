@@ -233,6 +233,11 @@
   max-width: 100%;
 }
 
+/* A cluster address with a token or a password, while it is typed. A password field would let the browser fill in or offer to save a login. */
+.settings-dots {
+  -webkit-text-security: disc;
+}
+
 .settings-more dd {
   margin: 0 0 var(--space-2);
 }

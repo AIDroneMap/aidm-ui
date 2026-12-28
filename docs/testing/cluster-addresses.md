@@ -17,7 +17,9 @@ For a run that names a cluster address, a notice under **Cluster address** in Se
 - The comparison follows engine 0.5.0: scheme, host and port must match, `http` means port 80 and `https` port 443 when no port is given, and `https` goes with port 443 only. The option takes a name or an IPv4 address, with no username. An IPv6 address is refused there, although the list can hold one.
 - For a remote engine, the notice says that its operator decides. AIDM UI never says whether that engine allows the address.
 - The notice links to Preferences in another tab, so the edits of the run stay. Every press uses the same tab. It adds no address by itself. The list comes with the review of the run, so a change made in Preferences shows after **Review and start** or **Reload review**.
-- Where Settings and Review only show the value, what follows the port is left out, because it can hold a token. An address that cannot be read shows as `...`. The field where the address is typed shows it whole.
+- Where Settings and Review only show the value, what follows the port is left out, because it can hold a token. An address that cannot be read shows as `...`.
+- The field **Cluster address** follows the same rule when the address comes from a preset, a settings file, **Run again** or an earlier visit. It then shows the scheme, the name and the port, and cannot be edited in place, because an edit of the shown text would lose the hidden part. The run keeps the whole address. **Replace the address** empties the field for another one. Leaving it empty at that point changes nothing.
+- While an address with such a part is typed or pasted, the field draws dots, and the text under it shows the address without that part. It is hidden for good once the focus leaves the field. Until then a screen reader can still read what was typed.
 
 ## Evidence
 
@@ -28,6 +30,7 @@ For a run that names a cluster address, a notice under **Cluster address** in Se
 - `web/src/preferences/ClusterHosts.browser.test.ts` drives the section by keyboard in both themes and checks contrast, focus and the live state.
 - `shared/cluster-address.test.ts` checks the comparison on the cases of the engine's own test, the saved changes that wait, and that a shown address holds no token.
 - `server/projects/project-runs.test.ts` checks what the review says about the list for a local, a remote and an earlier engine.
-- `web/src/sections/review/ClusterNotice.browser.test.ts` drives Settings and Review by keyboard in both themes: an edit, additions and removals across engine starts, a change of engine, a saved preset and a settings file.
+- `web/src/sections/review/ClusterNotice.browser.test.ts` drives Settings and Review by keyboard in both themes: an edit, additions and removals across engine starts, a change of engine, a saved preset, a settings file and **Run again**. It checks that the field, the page and the accessibility tree hold no token before, with and after the focus, that the address can be replaced by keyboard, and that the review and the task of a fake engine get the whole address.
+- `web/src/sections/settings/SettingsGroups.test.tsx` checks the field for an address with a username and password, and for one with nothing to hide.
 
 These tests use invented addresses and send no photos. They start no real engine.

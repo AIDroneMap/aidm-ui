@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,10 +14,14 @@ import { installAudits } from "../../controls/page-audits.ts";
 import texts from "../../i18n/en.json";
 
 const words = texts as Record<string, string>;
-const KEYS = { Tab: 9, Enter: 13, " ": 32 } as const;
+const KEYS = { Tab: 9, Enter: 13, " ": 32, z: 90 } as const;
 const HOST = "node.example.com:3000";
 const TOKEN = "fake-for-tests-abc123";
 const ADDRESS = `http://${HOST}/?token=${TOKEN}`;
+/** What the page may show of that address. */
+const SHOWN = `http://${HOST}/...`;
+/** The smallest archive a finished run can hold: an empty one. */
+const EMPTY_ZIP = new Uint8Array([0x50, 0x4b, 5, 6, ...new Array(18).fill(0)]);
 
 /** Builds the interface's own entry file, styles included, as the server serves it. */
 async function buildInterface(folder: string) {
@@ -34,13 +39,15 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
   const folder = await mkdtemp(join(tmpdir(), "aidm-cluster-notice-"));
   const publicFiles = join(folder, "public");
   await mkdir(publicFiles);
-  const h = openHarness({ assets: await buildInterface(publicFiles), runtimes: { podman: new FakeRuntime({ versionOf: () => "2.9.0" }) }, enginePollMs: 50 });
+  const h = openHarness({ runPollMs: 20, assets: await buildInterface(publicFiles), runtimes: { podman: new FakeRuntime({ versionOf: () => "2.9.0" }) }, enginePollMs: 50 });
   h.settings.set("wizard.completed", true);
   const remote = new FakeTaskApi({ info: { version: "2.9.0" } }), older = new FakeTaskApi({ info: { version: "2.7.0" } });
   await remote.start(); await older.start();
   let browser: Awaited<ReturnType<typeof startBrowser>> | undefined, socket: WebSocket | undefined;
   const pending = new Map<number, { resolve(value: any): void; reject(error: Error): void; timer: Timer }>();
   const requests: string[] = [];
+  /** The cluster address of every review the page asked for, in order. */
+  const reviewed: Array<string | undefined> = [];
   try {
     await fetch(`${h.base}/api/local-engine/install`, { method: "POST" });
     await eventually(async () => h.localEngine.view().state === "ready");
@@ -63,7 +70,11 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
     let next = 0;
     socket.onmessage = (event) => {
       const message = JSON.parse(String(event.data));
-      if (message.method === "Network.requestWillBeSent") requests.push(message.params.request.url);
+      if (message.method === "Network.requestWillBeSent") {
+        const { url, postData } = message.params.request;
+        requests.push(url);
+        if (url.endsWith("/run-review") && postData) reviewed.push(JSON.parse(postData).options.find((option: { name: string }) => option.name === "sm-cluster")?.value);
+      }
       const item = pending.get(message.id); if (!item) return;
       pending.delete(message.id); clearTimeout(item.timer);
       message.error ? item.reject(new Error(JSON.stringify(message.error))) : item.resolve(message.result);
@@ -74,8 +85,8 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
       try { await evaluate(`new Promise((resolve, reject) => { const end = Date.now() + ${ms}; const tick = () => (${condition}) ? resolve(true) : Date.now() > end ? reject(Error("timeout")) : setTimeout(tick, 20); tick(); })`); }
       catch { throw new Error(`Waiting for ${condition}: ${await evaluate("[...document.querySelectorAll('.notice')].map((notice) => notice.innerText).join(' | ')")}`); }
     };
-    const press = async (key: keyof typeof KEYS) => {
-      const common = { key, code: key === " " ? "Space" : key, windowsVirtualKeyCode: KEYS[key] };
+    const press = async (key: keyof typeof KEYS, modifiers = 0) => {
+      const common = { modifiers, key, code: key === " " ? "Space" : key, windowsVirtualKeyCode: KEYS[key] };
       await send("Input.dispatchKeyEvent", { type: "keyDown", ...common, ...(key === "Enter" ? { text: "\r" } : key === " " ? { text: " " } : {}) });
       await send("Input.dispatchKeyEvent", { type: "keyUp", ...common });
     };
@@ -95,6 +106,29 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
     const type = async (text: string) => {
       await evaluate("(() => { const field = document.querySelector('#setting-sm-cluster'); field.closest('details').open = true; field.focus(); field.select(); return true; })()");
       await send("Input.insertText", { text });
+    };
+    const field = "document.querySelector('#setting-sm-cluster')";
+    /** The field of a run that has the whole address: it can be reached and left by keyboard, and the page holds no token anywhere. */
+    const hidesToken = async (label: string) => {
+      await wait(`${field}?.value === ${JSON.stringify(SHOWN)}`);
+      const holdsNone = async (when: string) => {
+        expect(await evaluate<string>("document.documentElement.outerHTML + [...document.querySelectorAll('input')].map((input) => input.value).join(' ')"), `${label}, ${when}`).not.toContain(TOKEN);
+        expect(JSON.stringify(await send("Accessibility.getFullAXTree")), `${label}, ${when}, as a screen reader gets it`).not.toContain(TOKEN);
+      };
+      await holdsNone("before the focus");
+      await evaluate(`${field}.closest('details').open = true; [...${field}.closest('details').parentElement.closest('.settings-group').querySelectorAll('summary')][0].focus(); true`);
+      for (let step = 0; step < 60 && !await evaluate<boolean>(`document.activeElement === ${field}`); step++) await press("Tab");
+      expect(await evaluate<boolean>(`document.activeElement === ${field}`), `${label}, reached by Tab`).toBe(true);
+      expect((await evaluate<{ ring: boolean } | null>("audits.focused()"))?.ring).toBe(true);
+      // The browser selects the text of a field that Tab reaches. Typing over it changes nothing.
+      expect(await evaluate<string>("getSelection().toString()")).toBe(SHOWN);
+      await send("Input.insertText", { text: "x" });
+      expect(await evaluate<string>(`${field}.value`)).toBe(SHOWN);
+      expect(await evaluate<string>(`${field}.closest('.field').textContent`)).toContain(words["settings.cluster.hidden"]!);
+      await holdsNone("with the focus");
+      await press("Tab");
+      expect(await evaluate<string>("document.activeElement.textContent")).toBe(words["settings.cluster.replace"]!);
+      await holdsNone("after the focus");
     };
     const drawn = async (notices: string, label: string) => {
       await evaluate("Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {}))).then(() => true)");
@@ -124,6 +158,20 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
       await wait(says(settingsNotices, "warn.cluster_scheme_port"));
       await type(ADDRESS);
       await wait(says(settingsNotices, "warn.cluster_unlisted"));
+      // While it is typed the field draws dots, and says under it where the photos go.
+      expect(await evaluate<string>(`getComputedStyle(${field}).webkitTextSecurity`)).toBe("disc");
+      expect(await evaluate<string>(`${field}.closest('.field').textContent`)).toContain(SHOWN);
+      expect(await evaluate<string>("document.body.innerText")).not.toContain(TOKEN);
+      await press("Tab");
+      await hidesToken(`typed, ${theme}`);
+      // Replace, then leave without typing: the run keeps its address. Undo brings no token back.
+      await press("Enter");
+      expect(await evaluate<boolean>(`document.activeElement === ${field} && ${field}.value === "" && !${field}.readOnly`)).toBe(true);
+      await press("z", 2);
+      expect(await evaluate<string>(`${field}.value`)).toBe("");
+      await press("Tab");
+      await hidesToken(`left empty, ${theme}`);
+      await drawn(`[${field}.closest('.settings-row')]`, `hidden address, ${theme}`);
       expect(await evaluate<string>("document.querySelector('#setting-sm-cluster').getAttribute('aria-describedby')")).toContain("setting-sm-cluster-warnings");
       expect(await evaluate<boolean>(says(settingsNotices, "warn.cluster"))).toBe(false);
       await drawn(settingsNotices, `settings, ${theme}`);
@@ -132,8 +180,9 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
       await activate(words["settings.review"]!);
       await wait(`location.hash.endsWith('/review') && ${says(reviewNotices, "warn.cluster_unlisted")}`);
       // The option is listed once the server has answered with the new review.
-      await wait(`document.querySelector('.review').textContent.includes('sm-cluster http://${HOST}/...')`);
+      await wait(`document.querySelector('.review').textContent.includes('sm-cluster ${SHOWN}')`);
       expect(await evaluate<string>("document.body.textContent")).not.toContain(TOKEN);
+      expect(reviewed.at(-1)).toBe(ADDRESS);
       await drawn(reviewNotices, `review, ${theme}`);
       await evaluate("document.querySelector('#run-name').focus(); true");
       await tabToLink(reviewNotices);
@@ -164,7 +213,7 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
     // Closed as an operator would: its live updates hold connections, of which the browser gives this server six.
     await send("Target.closeTarget", { targetId: tabs[0]!.targetId });
     await activate(words["settings.back"]!);
-    await wait(`document.querySelector('#setting-sm-cluster')?.value === ${JSON.stringify(ADDRESS)}`);
+    await hidesToken("back from Review");
 
     // Another engine, with the same edit: a remote one keeps its own list, and an older one has none.
     const choose = (id: number) => evaluate(`(() => { const select = document.querySelector('#run-engine'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '${id}'); select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
@@ -185,6 +234,15 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
     await evaluate("document.querySelector('.preset-choice input').focus(); true");
     await press(" ");
     await wait(says(settingsNotices, "warn.cluster_unlisted"));
+    await hidesToken("a saved preset");
+    // Another address, typed after the button: it is shown while and after it is typed, and the run gets it.
+    await press("Enter");
+    await send("Input.insertText", { text: "http://other.example.com:3000" });
+    await press("Tab");
+    expect(await evaluate<boolean>(`${field}.value === "http://other.example.com:3000" && !${field}.readOnly`)).toBe(true);
+    await activate(words["settings.review"]!);
+    await wait("document.querySelector('.review')?.textContent.includes('sm-cluster http://other.example.com:3000')");
+    expect(reviewed.at(-1)).toBe("http://other.example.com:3000");
 
     const path = join(folder, "settings.json");
     await Bun.write(path, JSON.stringify(file));
@@ -195,8 +253,40 @@ test("Settings and Review say by keyboard, in both themes, whether the running e
     const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "input[type=file]" });
     await send("DOM.setFileInputFiles", { nodeId, files: [path] });
     await wait(says(settingsNotices, "warn.cluster_unlisted"));
+    await hidesToken("a settings file");
     await activate(words["settings.review"]!);
     await wait(says(reviewNotices, "warn.cluster_unlisted"));
+
+    // Run again: the settings of an earlier run come back with the whole address, and the engine gets it.
+    const post = async (path: string, body: object) => (await fetch(`${h.base}/api/projects/${project}/${path}`, { method: "POST", body: JSON.stringify(body) })).json() as Promise<any>;
+    const photo = Buffer.from("synthetic photo"), sha256 = createHash("sha256").update(photo).digest("hex");
+    const upload = await post("uploads", { name: "photo.jpg", size: photo.length, sha256 });
+    await fetch(`${h.base}/api/projects/${project}/uploads/${upload.id}/chunks/0`, { method: "PUT", headers: { "x-chunk-sha256": sha256 }, body: photo });
+    await post(`uploads/${upload.id}/complete`, {});
+    const settings = { engineId: remoteId, preset: "custom", options: file.options };
+    const { revision } = await post("run-review", settings);
+    const first = await post("runs", { ...settings, name: "First", revision });
+    const sent = (id: number) => (remote.tasks.get(h.runs.get(id)?.taskUuid ?? "")?.options as typeof file.options | undefined)?.find((option) => option.name === "sm-cluster")?.value;
+    await eventually(async () => h.runs.get(first.id)?.state === "queued");
+    expect(sent(first.id)).toBe(ADDRESS);
+    remote.setTask(h.runs.get(first.id)!.taskUuid!, { statusCode: 40, results: EMPTY_ZIP });
+    await eventually(async () => h.runs.get(first.id)?.state === "completed");
+    await send("Page.navigate", { url: "about:blank" });
+    await send("Page.navigate", { url: `${h.base}/#/projects/${project}/runs` });
+    await wait("document.querySelector('.run-row button') !== null");
+    await evaluate(`(${installAudits.toString()})(); document.querySelector('.run-row button').focus(); true`);
+    await press("Enter");
+    await activate(words["run_manage.again"]!);
+    await hidesToken("Run again");
+    await activate(words["settings.review"]!);
+    await wait(says(reviewNotices, "warn.cluster_remote"));
+    expect(await evaluate<string>("document.body.textContent")).not.toContain(TOKEN);
+    await activate(words["review.start"]!);
+    await wait("/^#\\/runs\\//.test(location.hash)");
+    const second = Number(await evaluate<string>("location.hash.split('/').pop()"));
+    await eventually(async () => h.runs.get(second)?.state === "queued");
+    expect(second).not.toBe(first.id);
+    expect(sent(second)).toBe(ADDRESS);
     expect(h.settings.get("local.clusterHosts")).toEqual([]);
     expect(requests.filter((url) => !/^(data|blob|about):/.test(url)).every((url) => url.startsWith(h.base))).toBe(true);
   } finally {
