@@ -107,15 +107,15 @@ describe("verifyManifest", () => {
   });
 });
 
-describe("the built-in published 2.9.0 entry", () => {
-  // Exact release bytes from https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0.
-  const MANIFEST_SHA256 = "617c38d158f0e2bbb1f52366f13a0b7253c270fba0c3c53ece607b5e5d43280b";
-  const SIGNATURE_SHA256 = "3933abc371c9496fa9a2766ffa8c82e4dc6fdfbf76156d6965dfed0802a2f32c";
+describe("the built-in published 2.9.1 entry", () => {
+  // Exact release bytes from https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.1.
+  const MANIFEST_SHA256 = "bcdcbd761e6ec7fe852ac0cf17764784cae21d7c94eb5918512c46b393f2cd95";
+  const SIGNATURE_SHA256 = "8321808bd8451ebfa26f941ca11ae56467b44f49147b108ebdd38e55c9554835";
   const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 
   async function entry(): Promise<{ bytes: Uint8Array; signature: Uint8Array }> {
-    const bytes = await Bun.file(new URL("./builtin/2.9.0.json", import.meta.url)).bytes();
-    return { bytes, signature: base64ToBytes(await Bun.file(new URL("./builtin/2.9.0.json.sig.b64", import.meta.url)).text()) };
+    const bytes = await Bun.file(new URL("./builtin/2.9.1.json", import.meta.url)).bytes();
+    return { bytes, signature: base64ToBytes(await Bun.file(new URL("./builtin/2.9.1.json.sig.b64", import.meta.url)).text()) };
   }
 
   test("holds the manifest and the signature of the release, unchanged", async () => {
@@ -126,23 +126,23 @@ describe("the built-in published 2.9.0 entry", () => {
 
   test("verifies against the accepted keys through the same path as a downloaded manifest", async () => {
     const image = "ghcr.io/aidronemap/aidm-api";
-    const downloads = "https://github.com/AIDroneMap/aidm-api/releases/download/v2.9.0";
+    const downloads = "https://github.com/AIDroneMap/aidm-api/releases/download/v2.9.1";
     expect(await verifyBuiltinManifest()).toEqual({
       ok: true,
       keyId: "api-release-2026",
       skippedVariants: [],
       manifest: {
         schemaVersion: 1,
-        sequence: 2009000,
-        packageVersion: "2.9.0",
+        sequence: 2009001,
+        packageVersion: "2.9.1",
         engineVersion: "0.5.0",
         minimumUiVersion: "0.1.0",
         variants: {
-          "linux-amd64-cpu": { kind: "container", image, digest: "sha256:d5868b3c96153291a2e7e5c51fe6f910aef1dd954d43393af6f389f15a2eadb4", size: 579529472, gpu: false, taskApiSocket: true },
-          "linux-arm64-cpu": { kind: "container", image, digest: "sha256:6bfb93827f2b20db432eb16254c53f6e769169183278295a3042c037c3b27f8c", size: 516092083, gpu: false, taskApiSocket: true },
-          "linux-amd64-gpu": { kind: "container", image, digest: "sha256:85f2d7ef77b865e60c6ccb181f79d0b2890b3a2072a3a432562ee1ba6dfcb92d", size: 4019666112, gpu: true, taskApiSocket: true },
-          "windows-x64": { kind: "native", url: `${downloads}/aidm-native-2.9.0-windows-x64.tar.gz`, size: 722224937, sha256: "37a5942a8225f9154d57a96c47f1ce91d25f525e820e486332ddf57f81060395", gpu: false },
-          "windows-x64-cuda": { kind: "native", url: `${downloads}/aidm-native-2.9.0-windows-x64-cuda.tar.gz`, size: 750346358, sha256: "b3a2f1d10a7695fca9a4cb9a0dcf44e384503d25db9e0c8a32f1ad0ad557459a", gpu: true, minimumDriverVersion: "576.57" },
+          "linux-amd64-cpu": { kind: "container", image, digest: "sha256:73480b2d61dcc57059beab6ce8695ae394dd473a2783432bce1c1bd82da75aac", size: 580956015, gpu: false, taskApiSocket: true },
+          "linux-arm64-cpu": { kind: "container", image, digest: "sha256:849aa2c57ea65fd2a45b23498b4cdad3f3e83e2f3da0e83e3b12886b8ad5368f", size: 517512195, gpu: false, taskApiSocket: true },
+          "linux-amd64-gpu": { kind: "container", image, digest: "sha256:9ccaa24c8e6e37d6dd7c9b8cf3993cb8fe910690a8232ecdd914351c0c1a04f1", size: 4021094089, gpu: true, taskApiSocket: true },
+          "windows-x64": { kind: "native", url: `${downloads}/aidm-native-2.9.1-windows-x64.tar.gz`, size: 722021331, sha256: "fc36fe223bbb67a62994d83adbcc8df9a0efcb79911dcbda1f61ff9f7ea3d3bd", gpu: false },
+          "windows-x64-cuda": { kind: "native", url: `${downloads}/aidm-native-2.9.1-windows-x64-cuda.tar.gz`, size: 750151178, sha256: "bb970a903281358443ffc49f9e5062f738d33df16841ea8218f5fdef37a34328", gpu: true, minimumDriverVersion: "576.57" },
         },
       },
     });
@@ -155,9 +155,9 @@ describe("the built-in published 2.9.0 entry", () => {
   });
 
   test.each([
-    ["a higher sequence", '"sequence": 2009000', '"sequence": 2009001'],
-    ["another image digest", "sha256:d5868b3c", "sha256:d5868b3d"],
-    ["another archive address", "releases/download/v2.9.0/aidm-native-2.9.0-windows-x64.tar.gz", "releases/download/v2.9.1/aidm-native-2.9.0-windows-x64.tar.gz"],
+    ["a higher sequence", '"sequence": 2009001', '"sequence": 2009002'],
+    ["another image digest", "sha256:73480b2d", "sha256:73480b2e"],
+    ["another archive address", "releases/download/v2.9.1/aidm-native-2.9.1-windows-x64.tar.gz", "releases/download/v2.9.2/aidm-native-2.9.1-windows-x64.tar.gz"],
     ["a lower driver floor", '"minimumDriverVersion": "576.57"', '"minimumDriverVersion": "500.00"'],
     ["other line endings", "\n", "\r\n"],
   ])("is refused with %s", async (_, from, to) => {
@@ -172,7 +172,7 @@ describe("the built-in published 2.9.0 entry", () => {
     const { bytes, signature } = await entry();
     const changed = signature.slice();
     changed[0] = changed[0]! ^ 1;
-    const older = base64ToBytes(await Bun.file(new URL("./builtin/2.7.0.json.sig.b64", import.meta.url)).text());
+    const older = base64ToBytes(await Bun.file(new URL("./builtin/2.9.0.json.sig.b64", import.meta.url)).text());
     for (const wrong of [changed, older]) {
       expect(await verifyManifest(bytes, wrong)).toEqual({ ok: false, error: { code: "manifest.signature_invalid", data: {} } });
     }

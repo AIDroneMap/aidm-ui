@@ -132,7 +132,7 @@ for (const service of ["stopped", "running"] as const) {
     expectToolLeftAlone(runner);
     expect(noNetwork.calls).toEqual([]);
     // The engine came through the image downloader and the tool's load.
-    expect(h.images.downloads.map((pinned) => pinned.digest)).toEqual(["sha256:6bfb93827f2b20db432eb16254c53f6e769169183278295a3042c037c3b27f8c"]);
+    expect(h.images.downloads.map((pinned) => pinned.digest)).toEqual(["sha256:849aa2c57ea65fd2a45b23498b4cdad3f3e83e2f3da0e83e3b12886b8ad5368f"]);
     expect(apple.loads).toHaveLength(1);
     // The installer from the first test is where it was, and was not opened.
     expect(readFileSync(join(dataFolder, "downloads", "container-1.6.1-installer-signed.pkg"), "utf8")).toBe("the installer from the first test");
@@ -172,7 +172,7 @@ test("after a reboot the installed engine starts again: the service is started w
   const first = theMac("running", dataFolder);
   expect((await install(first.h)).status).toBe(202);
   await eventually(async () => (await localView(first.h)).state === "ready", 5000);
-  const pinned = "ghcr.io/aidronemap/aidm-api@sha256:6bfb93827f2b20db432eb16254c53f6e769169183278295a3042c037c3b27f8c";
+  const pinned = "ghcr.io/aidronemap/aidm-api@sha256:849aa2c57ea65fd2a45b23498b4cdad3f3e83e2f3da0e83e3b12886b8ad5368f";
   await first.h.stop();
   harnesses.splice(harnesses.indexOf(first.h), 1);
 

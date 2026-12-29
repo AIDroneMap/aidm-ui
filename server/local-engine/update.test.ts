@@ -249,7 +249,7 @@ test("a non-newer release offers nothing, while an incompatible one keeps the co
   await offer(h, release("2.6.0", 2, { packageVersion: "2.5.0" }));
   expect((await localView(h)).update.available).toBeNull();
   await offer(h, release("2.7.0", 3, { minimumUiVersion: "99.0.0" }));
-  expect((await localView(h)).update.available).toEqual({ packageVersion: "2.9.0", size: 579529472 });
+  expect((await localView(h)).update.available).toEqual({ packageVersion: "2.9.1", size: 580956015 });
 });
 
 test("the daily check finds the release when the setting is daily, and there is no network call when it is never", async () => {
