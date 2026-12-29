@@ -13,12 +13,12 @@ import { eventually, openHarness, type Harness } from "../testing/harness.ts";
 
 // Criteria of ticket #13. The three checks answer through recorded outputs; the container tool is the fake.
 
-const CPU_IMAGE = "ghcr.io/aidronemap/aidm-api@sha256:d5868b3c96153291a2e7e5c51fe6f910aef1dd954d43393af6f389f15a2eadb4";
-const GPU_IMAGE = "ghcr.io/aidronemap/aidm-api@sha256:85f2d7ef77b865e60c6ccb181f79d0b2890b3a2072a3a432562ee1ba6dfcb92d";
+const CPU_IMAGE = "ghcr.io/aidronemap/aidm-api@sha256:73480b2d61dcc57059beab6ce8695ae394dd473a2783432bce1c1bd82da75aac";
+const GPU_IMAGE = "ghcr.io/aidronemap/aidm-api@sha256:9ccaa24c8e6e37d6dd7c9b8cf3993cb8fe910690a8232ecdd914351c0c1a04f1";
 const CHECK_NAME = "aidm-local-engine-gpu-check";
-const GPU_SIZE = 4_019_666_112;
-const CPU_SIZE = 579_529_472;
-const GPU_DIGEST = "sha256:85f2d7ef77b865e60c6ccb181f79d0b2890b3a2072a3a432562ee1ba6dfcb92d";
+const GPU_SIZE = 4_021_094_089;
+const CPU_SIZE = 580_956_015;
+const GPU_DIGEST = "sha256:9ccaa24c8e6e37d6dd7c9b8cf3993cb8fe910690a8232ecdd914351c0c1a04f1";
 const GPU_FLAGS = { podman: ["--device", "nvidia.com/gpu=all"], docker: ["--gpus", "all"] } as const;
 
 const open: Harness[] = [];
@@ -133,7 +133,7 @@ for (const tool of ["docker", "podman"] as const) {
     expect(runtime.removedImages).toEqual([GPU_IMAGE]);
     expect(runtime.images.has(GPU_IMAGE)).toBe(false);
     expect(runtime.images.has(CPU_IMAGE)).toBe(true);
-    expect(view.installed).toMatchObject({ variant: "linux-amd64-cpu", packageVersion: "2.9.0" });
+    expect(view.installed).toMatchObject({ variant: "linux-amd64-cpu", packageVersion: "2.9.1" });
     expect(view.warnings).toEqual([{ code: "gpu.in_image_failed", data: { guideUrl: NVIDIA_TOOLKIT_GUIDE_URL } }]);
     const argv = runtime.starts[0]?.argv ?? [];
     expect(argv).toContain(CPU_IMAGE);
@@ -428,5 +428,5 @@ test("the processor package of the fallback comes from the manifest the graphics
 
   await eventually(async () => (await localView(h)).state === "ready");
   expect(runtime.loads).toEqual([GPU_IMAGE, CPU_IMAGE]);
-  expect((await localView(h)).installed).toMatchObject({ packageVersion: "2.9.0", variant: "linux-amd64-cpu" });
+  expect((await localView(h)).installed).toMatchObject({ packageVersion: "2.9.1", variant: "linux-amd64-cpu" });
 });

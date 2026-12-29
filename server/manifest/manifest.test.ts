@@ -91,9 +91,9 @@ function put(h: Harness, path: string, body: unknown): Promise<Response> {
   return fetch(`${h.base}${path}`, { method: "PUT", body: JSON.stringify(body) });
 }
 
-// With no network, the wizard offers the built-in 2.9.0 package for the detected variant.
+// With no network, the wizard offers the built-in 2.9.1 package for the detected variant.
 
-test("with no network, a Linux x64 computer is offered the built-in 2.9.0 amd64 image", async () => {
+test("with no network, a Linux x64 computer is offered the built-in 2.9.1 amd64 image", async () => {
   const calls: string[] = [];
   const h = open({
     manifest: {
@@ -105,11 +105,11 @@ test("with no network, a Linux x64 computer is offered the built-in 2.9.0 amd64 
   });
   expect(await packages(h)).toEqual({
     offer: {
-      packageVersion: "2.9.0",
+      packageVersion: "2.9.1",
       engineVersion: "0.5.0",
       variant: "linux-amd64-cpu",
       kind: "container",
-      size: 579529472,
+      size: 580956015,
       processorSize: null,
       source: "builtin",
       tag: null,
@@ -127,7 +127,7 @@ test("a Linux arm64 computer is offered the built-in arm64 image", async () => {
   const h = open({ machine: recordedMachine(linuxInputs({ arch: "arm64" })) });
   const view = await packages(h);
   expect(view.offer?.variant).toBe("linux-arm64-cpu");
-  expect(view.offer?.size).toBe(516092083);
+  expect(view.offer?.size).toBe(517512195);
   expect(fake.requests).toEqual([]);
 });
 
@@ -373,7 +373,7 @@ test("a stored manifest whose key left the list is ignored and logged", async ()
   harness = undefined;
 
   const second = open({ dataFolder: folder, manifest: { keys: [...ACCEPTED_KEYS] } });
-  expect((await packages(second)).offer).toMatchObject({ packageVersion: "2.9.0", source: "builtin" });
+  expect((await packages(second)).offer).toMatchObject({ packageVersion: "2.9.1", source: "builtin" });
   expect(second.logs.some((line) => line.includes("stored manifest was ignored"))).toBe(true);
 });
 
@@ -389,7 +389,7 @@ test("a manifest below the highest sequence ever accepted is refused, even after
   // The key that signed the stored manifest leaves the list, so the stored manifest is dropped.
   await publish("v2.5.9", sampleManifest({ sequence: BUILTIN_SEQUENCE + 2, packageVersion: "2.5.9" }), second);
   const next = open({ dataFolder: folder, manifest: { keys: keys(second) } });
-  expect((await packages(next)).offer).toMatchObject({ packageVersion: "2.9.0", source: "builtin" });
+  expect((await packages(next)).offer).toMatchObject({ packageVersion: "2.9.1", source: "builtin" });
   expect((await refresh(next)).result).toEqual({
     ok: false,
     error: { code: "manifest.older_sequence", data: { held: BUILTIN_SEQUENCE + 4, offered: BUILTIN_SEQUENCE + 2 } },
@@ -428,7 +428,7 @@ test("a stored manifest that was altered after it was signed is ignored and logg
   const text = atob(held.bytes).replace('"packageVersion": "2.6.0"', '"packageVersion": "9.9.9"');
   h.settings.set("manifest.held", { ...held, bytes: btoa(text) });
 
-  expect((await packages(h)).offer).toMatchObject({ packageVersion: "2.9.0", source: "builtin" });
+  expect((await packages(h)).offer).toMatchObject({ packageVersion: "2.9.1", source: "builtin" });
   await packages(h);
   await packages(h);
   expect(h.logs.filter((line) => line.includes("stored manifest was ignored"))).toHaveLength(1);
@@ -441,7 +441,7 @@ test("a newer manifest that needs a newer interface is kept, the built-in packag
   const h = open();
   expect((await refresh(h)).result).toEqual({ ok: true, tag: "v3.0.0", replaced: true });
   const view = await packages(h);
-  expect(view.offer).toMatchObject({ packageVersion: "2.9.0", source: "builtin", tag: null });
+  expect(view.offer).toMatchObject({ packageVersion: "2.9.1", source: "builtin", tag: null });
   expect(view.reason).toEqual({ code: "manifest.update_interface", data: { minimum: "10.0.0", running: "9.9.9" } });
 });
 

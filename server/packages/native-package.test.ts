@@ -420,6 +420,21 @@ test("on Windows every start, update and way back puts the helper of the version
   expect(newer.seen).toEqual([helperOf("2.9.0"), helperOf("2.9.0")]);
 });
 
+test("on Windows an update from 2.9.0 to 2.9.1 copies no helper, and the way back copies the one of 2.9.0 again", async () => {
+  windowsProgram("2.9.0");
+  windowsProgram("2.9.1");
+  const children = new Map<number, ChildState>();
+  const older = windowsPackage("2.9.0", { children });
+  const newer = windowsPackage("2.9.1", { children });
+  expect((await older.pkg.start(startOptions)).ok).toBe(true);
+  // A copy would replace this text.
+  writeFileSync(workingHelper(), "left by the older version");
+  expect((await newer.pkg.start(startOptions)).ok).toBe(true);
+  expect(newer.seen).toEqual(["left by the older version"]);
+  expect((await older.pkg.start(startOptions)).ok).toBe(true);
+  expect(older.seen).toEqual([helperOf("2.9.0"), helperOf("2.9.0")]);
+});
+
 test("on Windows a helper that shares its bytes with another file is replaced, and the other files stay as they were", async () => {
   windowsProgram("2.9.0");
   mkdirSync(workingHelpers(), { recursive: true });
@@ -522,6 +537,7 @@ test("the helper is copied only on Windows and only for the task API versions th
   expect((await newer.pkg.start(startOptions)).ok).toBe(true);
   expect(newer.seen).toEqual([null]);
   expect((await newer.pkg.stop()).ok).toBe(true);
+  expect(existsSync(workingHelpers())).toBe(false);
 
   windowsProgram("2.9.0");
   writeFileSync(join(dataFolder, "engine-packages", "2.9.0", "aidm-api"), readFileSync(program));

@@ -192,7 +192,7 @@ test("aidm-ui started again, as after an update of aidm-ui, uses the kept zip", 
 
 test("installing the local engine and updating it leave the zip in place", async () => {
   const signer: TestSigner = await generateSigner();
-  const versionOf = (image: string) => (image === IMAGE_2_10_0 ? "2.10.0" : "2.9.0");
+  const versionOf = (image: string) => (image === IMAGE_2_10_0 ? "2.10.0" : "2.9.1");
   await harness.stop();
   harness = open({
     runtimes: { podman: new FakeRuntime({ versionOf }) },

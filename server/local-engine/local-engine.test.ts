@@ -29,10 +29,10 @@ import { SAMPLE_DATASET } from "../sample/sample-dataset.ts";
 import { CONTAINER_NAME, containerConfigFolder, ENGINE_CONFIG_FILE_NAME } from "../packages/container-package.ts";
 
 const GiB = 1024 ** 3;
-const DIGEST_2_9_0 = "sha256:d5868b3c96153291a2e7e5c51fe6f910aef1dd954d43393af6f389f15a2eadb4";
-const IMAGE_2_9_0 = `ghcr.io/aidronemap/aidm-api@${DIGEST_2_9_0}`;
-const PINNED_2_9_0 = { repository: "ghcr.io/aidronemap/aidm-api", digest: DIGEST_2_9_0 };
-const SIZE_2_9_0 = 579_529_472;
+const DIGEST_2_9_1 = "sha256:73480b2d61dcc57059beab6ce8695ae394dd473a2783432bce1c1bd82da75aac";
+const IMAGE_2_9_1 = `ghcr.io/aidronemap/aidm-api@${DIGEST_2_9_1}`;
+const PINNED_2_9_1 = { repository: "ghcr.io/aidronemap/aidm-api", digest: DIGEST_2_9_1 };
+const SIZE_2_9_1 = 580_956_015;
 /** The bytes a download of the fake image source reports. */
 const FAKE_DOWNLOAD_SIZE = 3 * 1024 * 1024;
 /** 32 GiB less 20 percent, the way the default is made. */
@@ -139,9 +139,9 @@ function neededFor(size: number, bytesAlreadyOnDisk = 0, loadCopies = 1): number
   return Math.ceil(forDownload + forRuntime);
 }
 
-// Criterion: with the fake runtime, the install downloads and loads 2.9.0, shows progress with a total, starts the engine, and the engines list shows it ready on the loopback.
+// Criterion: with the fake runtime, the install downloads and loads 2.9.1, shows progress with a total, starts the engine, and the engines list shows it ready on the loopback.
 
-test("the install downloads and loads the built-in 2.9.0 package, shows progress with a total, and the engine is ready on the loopback", async () => {
+test("the install downloads and loads the built-in 2.9.1 package, shows progress with a total, and the engine is ready on the loopback", async () => {
   const h = start();
   expect((await localView(h)).state).toBe("not_installed");
   const stream = listen(h, "/api/local-engine/events");
@@ -151,14 +151,14 @@ test("the install downloads and loads the built-in 2.9.0 package, shows progress
   expect(response.status).toBe(202);
   const accepted = (await response.json()) as LocalEngineView;
   expect(["installing", "starting", "ready", "busy"]).toContain(accepted.state);
-  expect(accepted.install).toMatchObject({ size: SIZE_2_9_0, retries: 0 });
+  expect(accepted.install).toMatchObject({ size: SIZE_2_9_1, retries: 0 });
 
   await eventually(async () => (await localView(h)).state === "ready");
-  expect(h.images.downloads).toEqual([PINNED_2_9_0]);
-  expect(podman(h).loads).toEqual([IMAGE_2_9_0]);
+  expect(h.images.downloads).toEqual([PINNED_2_9_1]);
+  expect(podman(h).loads).toEqual([IMAGE_2_9_1]);
 
   const views = stream.events.filter((event) => event.event === "local-engine").map((event) => asView(event.data));
-  expect(views.some((view) => view.state === "installing" && view.install?.size === SIZE_2_9_0)).toBe(true);
+  expect(views.some((view) => view.state === "installing" && view.install?.size === SIZE_2_9_1)).toBe(true);
   expect(views.some((view) => (view.install?.layersTotal ?? 0) > 0)).toBe(true);
   expect(views.some((view) => view.state === "starting")).toBe(true);
 
@@ -166,11 +166,11 @@ test("the install downloads and loads the built-in 2.9.0 package, shows progress
   expect(engines).toHaveLength(1);
   expect(engines[0]).toMatchObject({ kind: "local", state: "ready", enabled: true });
   expect(engines[0]?.address).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-  expect(engines[0]?.info?.version).toBe("2.9.0");
+  expect(engines[0]?.info?.version).toBe("2.9.1");
 
   const view = await localView(h);
   expect(view).toMatchObject({
-    installed: { packageVersion: "2.9.0", variant: "linux-amd64-cpu", kind: "container", runtime: "podman" },
+    installed: { packageVersion: "2.9.1", variant: "linux-amd64-cpu", kind: "container", runtime: "podman" },
     engineId: engines[0]?.id,
     state: "ready",
     install: { phase: "done" },
@@ -188,7 +188,7 @@ test("with too little free disk the install is refused before any download, with
   expect(response.status).toBe(409);
   expect(await errorOf(response)).toEqual({
     code: "install.not_enough_space",
-    data: { needed: neededFor(SIZE_2_9_0), free: 700_000_000 },
+    data: { needed: neededFor(SIZE_2_9_1), free: 700_000_000 },
   });
   expect(h.images.downloads).toEqual([]);
   expect(podman(h).loads).toEqual([]);
@@ -236,14 +236,14 @@ test("a download that fails ends in failed with its cause, nothing is installed,
   await installAndWaitReady(h);
   const view = await localView(h);
   expect(view.problem).toBeNull();
-  expect(view.installed?.packageVersion).toBe("2.9.0");
+  expect(view.installed?.packageVersion).toBe("2.9.1");
   expect(h.images.downloads).toHaveLength(2);
-  expect(podman(h).loads).toEqual([IMAGE_2_9_0]);
+  expect(podman(h).loads).toEqual([IMAGE_2_9_1]);
 });
 
 test("a load that fails ends in failed and keeps the download, and the next install loads it again and removes it", async () => {
   const h = start();
-  const folder = imageFolder(h.dataFolder, PINNED_2_9_0);
+  const folder = imageFolder(h.dataFolder, PINNED_2_9_1);
   podman(h).failNextLoads(1);
   expect((await send(h, "POST", "/api/local-engine/install")).status).toBe(202);
   await eventually(async () => (await localView(h)).state === "failed");
@@ -252,10 +252,10 @@ test("a load that fails ends in failed and keeps the download, and the next inst
   expect(failed.installed).toBeNull();
   expect(await engineList(h)).toEqual([]);
   expect(existsSync(join(folder, "index.json"))).toBe(true);
-  expect(podman(h).loads).toEqual([IMAGE_2_9_0]);
+  expect(podman(h).loads).toEqual([IMAGE_2_9_1]);
 
   await installAndWaitReady(h);
-  expect(podman(h).loads).toEqual([IMAGE_2_9_0, IMAGE_2_9_0]);
+  expect(podman(h).loads).toEqual([IMAGE_2_9_1, IMAGE_2_9_1]);
   expect((await localView(h)).problem).toBeNull();
   expect(existsSync(folder)).toBe(false);
 });
@@ -263,9 +263,9 @@ test("a load that fails ends in failed and keeps the download, and the next inst
 test("the download is removed once the engine started from a fresh install, and the engine runs the image the runtime verified", async () => {
   const h = start();
   await installAndWaitReady(h);
-  expect(existsSync(imageFolder(h.dataFolder, PINNED_2_9_0))).toBe(false);
-  expect(podman(h).starts[0]?.spec.image).toBe(IMAGE_2_9_0);
-  expect(podman(h).images.has(IMAGE_2_9_0)).toBe(true);
+  expect(existsSync(imageFolder(h.dataFolder, PINNED_2_9_1))).toBe(false);
+  expect(podman(h).starts[0]?.spec.image).toBe(IMAGE_2_9_1);
+  expect(podman(h).images.has(IMAGE_2_9_1)).toBe(true);
 });
 
 // Criterion: the start command carries the loopback publish, the config file with the token, the caps, the bind mounts and the fixed name.
@@ -286,7 +286,7 @@ test("the start command carries the loopback publish, the config file with the t
   expect(argv).toContain("-d");
 
   // Everything after the image name goes to the task API.
-  const image = argv.indexOf(IMAGE_2_9_0);
+  const image = argv.indexOf(IMAGE_2_9_1);
   expect(image).toBeGreaterThan(0);
   expect(argv.slice(image + 1)).toEqual(["--config", "/etc/aidm-ui/task-api.json"]);
   // The command line is readable by every user of the computer, so the token is not on it.
@@ -568,7 +568,7 @@ test("Podman is used over Docker when both work, and the operator's choice wins"
   expect(h.settings.get("runtime.preferred")).toBe("docker");
 
   await installAndWaitReady(h);
-  expect(h.runtimes.docker?.loads).toEqual([IMAGE_2_9_0]);
+  expect(h.runtimes.docker?.loads).toEqual([IMAGE_2_9_1]);
   expect(h.runtimes.podman?.loads).toEqual([]);
   expect(h.runtimes.docker?.starts).toHaveLength(1);
   expect((await localView(h)).installed?.runtime).toBe("docker");
@@ -769,7 +769,7 @@ test("a start that fails ends in failed with the install.start_failed code and t
     code: "install.start_failed",
     data: { cause: { code: "runtime.start_failed", data: { exitCode: 125 } } },
   });
-  expect(view.installed?.packageVersion).toBe("2.9.0");
+  expect(view.installed?.packageVersion).toBe("2.9.1");
   expect(view.caps.applied).toBeNull();
   expect((await engineList(h))[0]).toMatchObject({ kind: "local", state: "failed", address: "" });
 
@@ -847,13 +847,13 @@ test("the free space is asked for the data folder when the runtime keeps its ima
 });
 
 test("on one disk the room for the download alone is not enough: the runtime's copies and unpacked layers are counted too", async () => {
-  const forDownloadOnly = Math.ceil((1 + DOWNLOAD_FREE_DISK_MARGIN) * SIZE_2_9_0);
+  const forDownloadOnly = Math.ceil((1 + DOWNLOAD_FREE_DISK_MARGIN) * SIZE_2_9_1);
   const h = start({ freeBytes: () => forDownloadOnly });
   const response = await send(h, "POST", "/api/local-engine/install");
   expect(response.status).toBe(409);
   expect(await errorOf(response)).toEqual({
     code: "install.not_enough_space",
-    data: { needed: neededFor(SIZE_2_9_0), free: forDownloadOnly },
+    data: { needed: neededFor(SIZE_2_9_1), free: forDownloadOnly },
   });
   expect(h.images.downloads).toEqual([]);
   expect(podman(h).loads).toEqual([]);

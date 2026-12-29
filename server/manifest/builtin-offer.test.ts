@@ -20,8 +20,9 @@ import { NVIDIA_QUERY_ARGV, NVIDIA_TOOLKIT_GUIDE_URL } from "../machine/gpu.ts";
 import type { InstalledPackage } from "../settings/settings.ts";
 import { eventually, openHarness, type Harness } from "../testing/harness.ts";
 import legacy from "./builtin/2.5.0.json";
-import former from "./builtin/2.7.0.json";
-import current from "./builtin/2.9.0.json";
+import older from "./builtin/2.7.0.json";
+import former from "./builtin/2.9.0.json";
+import current from "./builtin/2.9.1.json";
 import { ACCEPTED_KEYS } from "./keys.ts";
 import type { ManifestVariant } from "./schema.ts";
 
@@ -52,7 +53,7 @@ const send = (h: Harness, method: string, path: string) => fetch(`${h.base}${pat
 const packages = async (h: Harness) => (await (await send(h, "GET", "/api/packages")).json()) as PackagesView;
 const localView = async (h: Harness) => (await (await send(h, "GET", "/api/local-engine")).json()) as LocalEngineView;
 
-// Setup offers the published 2.9.0 package for this computer, and asks no release server for it.
+// Setup offers the published 2.9.1 package for this computer, and asks no release server for it.
 
 const NO_CARD: GpuView = { state: "not_used", reason: null, guideUrl: null };
 const NOT_CHECKED: GpuView = { state: "not_checked", reason: null, guideUrl: null };
@@ -86,7 +87,7 @@ const setups: Setup[] = [
     machine: linuxInputs(),
     gpuRules: [LINUX_CARD, LINUX_PASSTHROUGH],
     variant: "linux-amd64-gpu",
-    processorSize: 579529472,
+    processorSize: 580956015,
     gpu: USED,
   },
   {
@@ -142,21 +143,21 @@ const setups: Setup[] = [
 ];
 
 const SIZES: Partial<Record<VariantId, number>> = {
-  "linux-amd64-cpu": 579529472,
-  "linux-arm64-cpu": 516092083,
-  "linux-amd64-gpu": 4019666112,
-  "windows-x64": 722224937,
-  "windows-x64-cuda": 750346358,
+  "linux-amd64-cpu": 580956015,
+  "linux-arm64-cpu": 517512195,
+  "linux-amd64-gpu": 4021094089,
+  "windows-x64": 722021331,
+  "windows-x64-cuda": 750151178,
 };
 
 test.each(setups.map((setup) => [setup.name, setup] as const))(
-  "a fresh install on %s is offered the published 2.9.0 package without a release check",
+  "a fresh install on %s is offered the published 2.9.1 package without a release check",
   async (_, setup) => {
     const { h, requests } = open({ machine: recordedMachine(setup.machine), gpuRunner: new ScriptedRunner(setup.gpuRules ?? []) });
     if (setup.forceCpu) h.settings.set("local.forceCpu", true);
     expect(await packages(h)).toEqual({
       offer: {
-        packageVersion: "2.9.0",
+        packageVersion: "2.9.1",
         engineVersion: "0.5.0",
         variant: setup.variant,
         kind: setup.variant.startsWith("windows") ? "native" : "container",
@@ -170,14 +171,14 @@ test.each(setups.map((setup) => [setup.name, setup] as const))(
       updateCheck: null,
       lastCheck: null,
     });
-    expect((await h.manifests.held()).manifest.sequence).toBe(2009000);
+    expect((await h.manifests.held()).manifest.sequence).toBe(2009001);
     expect(requests).toEqual([]);
   },
 );
 
 // An engine that is already installed stays until the operator chooses the update.
 
-function containerPackage(manifest: typeof legacy | typeof former | typeof current, variant: "linux-amd64-cpu" | "linux-arm64-cpu" | "linux-amd64-gpu"): InstalledPackage {
+function containerPackage(manifest: typeof legacy | typeof older | typeof former, variant: "linux-amd64-cpu" | "linux-arm64-cpu" | "linux-amd64-gpu"): InstalledPackage {
   return {
     packageVersion: manifest.packageVersion,
     variant,
@@ -186,12 +187,12 @@ function containerPackage(manifest: typeof legacy | typeof former | typeof curre
   };
 }
 
-/** A Windows package of the release before the built-in one. That release's archives are not in this repository, so the pin is invented. */
+/** The Windows package of the release before the built-in one. */
 function windowsPackage(variant: "windows-x64" | "windows-x64-cuda"): InstalledPackage {
   return {
-    packageVersion: "2.8.0",
+    packageVersion: former.packageVersion,
     variant,
-    native: { kind: "native", url: `https://example.com/${variant}.tar.gz`, size: 1, sha256: "ab".repeat(32), gpu: variant === "windows-x64-cuda" },
+    native: former.variants[variant] as Extract<ManifestVariant, { kind: "native" }>,
   };
 }
 
@@ -199,21 +200,24 @@ const WINDOWS_COMPUTER = { platform: "win32", arch: "x64", totalMemory: 32 * 102
 
 test.each<[string, InstalledPackage, Parameters<typeof openHarness>[0]]>([
   ["2.5.0 on Linux", containerPackage(legacy, "linux-amd64-cpu"), {}],
-  ["2.7.0 on Linux", containerPackage(former, "linux-amd64-cpu"), {}],
-  ["2.7.0 for the graphics card on Linux", containerPackage(former, "linux-amd64-gpu"), {}],
-  ["2.7.0 on Linux arm64", containerPackage(former, "linux-arm64-cpu"), {}],
+  ["2.7.0 on Linux", containerPackage(older, "linux-amd64-cpu"), {}],
+  ["2.7.0 for the graphics card on Linux", containerPackage(older, "linux-amd64-gpu"), {}],
+  ["2.7.0 on Linux arm64", containerPackage(older, "linux-arm64-cpu"), {}],
+  ["2.9.0 on Linux", containerPackage(former, "linux-amd64-cpu"), {}],
+  ["2.9.0 for the graphics card on Linux", containerPackage(former, "linux-amd64-gpu"), {}],
+  ["2.9.0 on Linux arm64", containerPackage(former, "linux-arm64-cpu"), {}],
   // The driver meets the floor, and the update still keeps the processor package the operator has.
   [
-    "2.8.0 for the processor on Windows",
+    "2.9.0 for the processor on Windows",
     windowsPackage("windows-x64"),
     { localMachine: WINDOWS_COMPUTER, machine: recordedMachine(windowsInputs({ rules: [nvidiaQueryRule("smi-query")] })) },
   ],
   [
-    "2.8.0 for the graphics card on Windows",
+    "2.9.0 for the graphics card on Windows",
     windowsPackage("windows-x64-cuda"),
     { localMachine: WINDOWS_COMPUTER, machine: recordedMachine(windowsInputs({ rules: [nvidiaQueryRule("smi-query")] })) },
   ],
-])("an installed %s gets the 2.9.0 update of its own variant as an offer, and nothing is replaced", async (_, installed, options) => {
+])("an installed %s gets the 2.9.1 update of its own variant as an offer, and nothing is replaced", async (_, installed, options) => {
   const { h, requests } = open(options);
   h.settings.set("local.enabled", false);
   h.settings.set("local.package", installed);
@@ -225,7 +229,7 @@ test.each<[string, InstalledPackage, Parameters<typeof openHarness>[0]]>([
   });
   expect(await localView(h)).toMatchObject({
     installed: { packageVersion: installed.packageVersion, variant: installed.variant },
-    update: { available: { packageVersion: "2.9.0", size: SIZES[installed.variant] as number }, applying: null },
+    update: { available: { packageVersion: "2.9.1", size: SIZES[installed.variant] as number }, applying: null },
   });
   expect(h.settings.get("local.package")).toEqual(installed);
   expect(h.runtimes.podman?.starts).toEqual([]);
@@ -233,18 +237,21 @@ test.each<[string, InstalledPackage, Parameters<typeof openHarness>[0]]>([
   expect(requests).toEqual([]);
 });
 
-test("after an update of aidm-ui the installed 2.7.0 engine runs on, updates to 2.9.0 when asked, goes back, and the projects stay", async () => {
+test.each([
+  ["2.7.0", older],
+  ["2.9.0", former],
+] as const)("after an update of aidm-ui the installed %s engine runs on, updates to 2.9.1 when asked, goes back, and the projects stay", async (version, installedRelease) => {
   const dataFolder = mkdtempSync(join(os.tmpdir(), "aidm-ui-builtin-"));
   cleanups.push(() => rmSync(dataFolder, { recursive: true, force: true }));
-  const installed = containerPackage(former, "linux-amd64-cpu");
-  const imageOf = (manifest: typeof former | typeof current) => {
+  const installed = containerPackage(installedRelease, "linux-amd64-cpu");
+  const imageOf = (manifest: typeof older | typeof former | typeof current) => {
     const { image, digest } = manifest.variants["linux-amd64-cpu"];
     return `${image}@${digest}`;
   };
 
   // What an earlier aidm-ui left in the data folder: its engine, a project and a finished run.
   const { h: before } = open({ dataFolder });
-  const engine = before.engineStore.addLocal({ name: "Local engine", token: "fake-for-tests-a1", packageKind: "container", installedVersion: "2.7.0" });
+  const engine = before.engineStore.addLocal({ name: "Local engine", token: "fake-for-tests-a1", packageKind: "container", installedVersion: version });
   before.settings.set("local.package", installed);
   const project = before.ctx.projects.create("Vineyard", "Flown in May");
   const run = before.runs.create({ projectId: project.id, engineId: engine.id, options: [{ name: "dsm", value: true }], name: "First run" });
@@ -253,7 +260,7 @@ test("after an update of aidm-ui the installed 2.7.0 engine runs on, updates to 
   await before.stop();
 
   const runtime = new FakeRuntime();
-  runtime.holdImage(imageOf(former));
+  runtime.holdImage(imageOf(installedRelease));
   const { h, requests } = open({ dataFolder, runtimes: { podman: runtime }, updateReadyTimeoutMs: 3000 });
   const running = async (version: string) => {
     const view = await localView(h);
@@ -261,22 +268,22 @@ test("after an update of aidm-ui the installed 2.7.0 engine runs on, updates to 
   };
   const images = () => runtime.starts.map((start) => start.spec.image);
 
-  await eventually(() => running("2.7.0"));
-  expect((await localView(h)).update).toMatchObject({ available: { packageVersion: "2.9.0", size: 579529472 }, previous: null });
+  await eventually(() => running(version));
+  expect((await localView(h)).update).toMatchObject({ available: { packageVersion: "2.9.1", size: 580956015 }, previous: null });
   expect(h.settings.get("local.package")).toEqual(installed);
-  expect(images()).toEqual([imageOf(former)]);
+  expect(images()).toEqual([imageOf(installedRelease)]);
   expect(h.images.downloads).toEqual([]);
 
   expect((await send(h, "POST", "/api/local-engine/update")).status).toBe(202);
-  await eventually(() => running("2.9.0"));
-  expect((await localView(h)).update).toMatchObject({ available: null, previous: { packageVersion: "2.7.0" } });
-  expect(images()).toEqual([imageOf(former), imageOf(current)]);
+  await eventually(() => running("2.9.1"));
+  expect((await localView(h)).update).toMatchObject({ available: null, previous: { packageVersion: version } });
+  expect(images()).toEqual([imageOf(installedRelease), imageOf(current)]);
   expect(runtime.removedImages).toEqual([]);
 
   expect((await send(h, "POST", "/api/local-engine/rollback")).status).toBe(202);
-  await eventually(() => running("2.7.0"));
-  expect((await localView(h)).update).toMatchObject({ available: { packageVersion: "2.9.0" }, previous: { packageVersion: "2.9.0" } });
-  expect(images()).toEqual([imageOf(former), imageOf(current), imageOf(former)]);
+  await eventually(() => running(version));
+  expect((await localView(h)).update).toMatchObject({ available: { packageVersion: "2.9.1" }, previous: { packageVersion: "2.9.1" } });
+  expect(images()).toEqual([imageOf(installedRelease), imageOf(current), imageOf(installedRelease)]);
 
   expect({ project: h.ctx.projects.get(project.id), run: h.runs.get(run.id) }).toEqual(kept);
   expect(requests).toEqual([]);
@@ -287,32 +294,35 @@ test("after an update of aidm-ui the installed 2.7.0 engine runs on, updates to 
 test("a newer manifest stored before the update of aidm-ui stays the offer", async () => {
   const signer = await generateSigner();
   const { h, requests } = open({ manifest: { keys: [signer.key, ...ACCEPTED_KEYS] } });
-  const { bytes, signature } = await signedRelease(signer, sampleManifest({ sequence: BUILTIN_SEQUENCE + 1, packageVersion: "2.9.1" }));
-  const stored = { bytes: bytesToBase64(bytes), signature: bytesToBase64(signature), tag: "v2.9.1" };
+  const { bytes, signature } = await signedRelease(signer, sampleManifest({ sequence: BUILTIN_SEQUENCE + 1, packageVersion: "2.9.2" }));
+  const stored = { bytes: bytesToBase64(bytes), signature: bytesToBase64(signature), tag: "v2.9.2" };
   h.settings.set("manifest.held", stored);
-  expect((await packages(h)).offer).toMatchObject({ packageVersion: "2.9.1", source: "downloaded", tag: "v2.9.1" });
+  expect((await packages(h)).offer).toMatchObject({ packageVersion: "2.9.2", source: "downloaded", tag: "v2.9.2" });
   expect(h.settings.get("manifest.held")).toEqual(stored);
   expect(requests).toEqual([]);
 });
 
-test("the published 2.7.0 manifest, stored or offered by a release check, does not replace the built-in 2.9.0 entry", async () => {
-  const bytes = await Bun.file(new URL("./builtin/2.7.0.json", import.meta.url)).bytes();
-  const signature = base64ToBytes(await Bun.file(new URL("./builtin/2.7.0.json.sig.b64", import.meta.url)).text());
+test.each([
+  ["2.7.0", older],
+  ["2.9.0", former],
+] as const)("the published %s manifest, stored or offered by a release check, does not replace the built-in 2.9.1 entry", async (version, release) => {
+  const bytes = await Bun.file(new URL(`./builtin/${version}.json`, import.meta.url)).bytes();
+  const signature = base64ToBytes(await Bun.file(new URL(`./builtin/${version}.json.sig.b64`, import.meta.url)).text());
   const { h } = open({
     manifest: {
       releasesUrl: "https://example.com/releases",
       fetch: async (url) => {
-        if (url.includes("/latest/")) return new Response(null, { status: 302, headers: { location: "/releases/download/v2.7.0/manifest.json" } });
+        if (url.includes("/latest/")) return new Response(null, { status: 302, headers: { location: `/releases/download/v${version}/manifest.json` } });
         return new Response(url.endsWith(".sig") ? signature : bytes);
       },
     },
   });
-  h.settings.set("manifest.held", { bytes: bytesToBase64(bytes), signature: bytesToBase64(signature), tag: "v2.7.0" });
-  h.settings.set("manifest.sequenceFloor", former.sequence);
-  expect((await packages(h)).offer).toMatchObject({ packageVersion: "2.9.0", source: "builtin" });
+  h.settings.set("manifest.held", { bytes: bytesToBase64(bytes), signature: bytesToBase64(signature), tag: `v${version}` });
+  h.settings.set("manifest.sequenceFloor", release.sequence);
+  expect((await packages(h)).offer).toMatchObject({ packageVersion: "2.9.1", source: "builtin" });
 
   const refreshed = (await (await send(h, "POST", "/api/packages/refresh")).json()) as RefreshView;
-  const older: ApiError = { code: "manifest.older_sequence", data: { held: 2009000, offered: 2007000 } };
-  expect(refreshed.result).toEqual({ ok: false, error: older });
-  expect(refreshed.view.offer).toMatchObject({ packageVersion: "2.9.0", source: "builtin" });
+  const refused: ApiError = { code: "manifest.older_sequence", data: { held: 2009001, offered: release.sequence } };
+  expect(refreshed.result).toEqual({ ok: false, error: refused });
+  expect(refreshed.view.offer).toMatchObject({ packageVersion: "2.9.1", source: "builtin" });
 });
