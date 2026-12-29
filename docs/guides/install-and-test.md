@@ -8,7 +8,7 @@ A pilot's normal installation should be a download, an app to open, and the setu
 
 Open the [releases page](https://github.com/AIDroneMap/aidm-ui/releases) and follow the install steps of the newest release.
 
-This guide describes AIDM UI 0.3.1. It offers task API 2.9.1 with engine 0.5.0 at first setup, on Windows 11, Linux and Apple silicon.
+This guide describes [AIDM UI 0.3.1](https://github.com/AIDroneMap/aidm-ui/releases/tag/v0.3.1). It offers task API 2.9.1 with engine 0.5.0 at first setup, on Windows 11, Linux and Apple silicon.
 
 Version 0.3.0 offers task API 2.9.0 with the same engine. It can find the 2.9.1 package with **Look for a newer engine now**.
 
@@ -23,7 +23,7 @@ Version 0.2.1 offers task API 2.7.0 with engine 0.2.0 and installs no engine on 
 
 The release notes say whether the Mac app is signed by its developer. When it is not, macOS refuses to open it the first time. Choose **Done**, then open System Settings, **Privacy & Security**, and choose **Open Anyway** next to the line about AIDM UI. macOS asks for this once.
 
-On Windows, if Windows says it protected your PC, choose **More info**, then **Run anyway**. The Windows executable is unsigned.
+On Windows, if Windows says it protected your PC, choose **More info**, then **Run anyway**. The Windows executable is unsigned. This is separate from the engine: AIDM UI installs an engine package only from a signed manifest, and checks that signature itself.
 
 Opening the Mac app starts AIDM UI in the background and opens its interface in the browser. Opening the app again while AIDM UI runs opens the interface again. AIDM UI keeps running until you log out or restart the Mac.
 
@@ -70,7 +70,26 @@ The built-in offer is the signed [API 2.9.1](https://github.com/AIDroneMap/aidm-
 
 To keep the engine off the card, choose **Use the processor only** under **Advanced** in **Engines**. The choice applies at the next install or start.
 
-Signature, compatibility or installation errors are failures to investigate, not checks to bypass. The [milestone record](../milestones/0004-windows-local-engine.md) names what was exercised on each platform with engine 0.5.0. A [new installation, the sample job, an update and the way back](https://github.com/AIDroneMap/aidm-ui/pull/208#issuecomment-8142543364) passed on Linux x86-64 with the processor package. A [new installation and the sample job](https://github.com/AIDroneMap/aidm-ui/pull/218#issuecomment-8161606396) passed on Windows Server 2025 with the processor package and with the CUDA package. These runs used task API 2.9.0. With task API 2.9.1 and AIDM UI 0.3.0, a [new installation, the sample job, an update from 2.9.0 and the way back](https://github.com/AIDroneMap/aidm-ui/issues/217#issuecomment-8165965133) passed on Windows Server 2025 with both packages. Windows 11 itself, Apple silicon, Linux arm64 and a graphics card on Linux have no such record yet.
+Signature, compatibility or installation errors are failures to investigate, not checks to bypass. The [milestone record](../milestones/0004-windows-local-engine.md) names what was exercised on each platform with engine 0.5.0. A [new installation, the sample job, an update and the way back](https://github.com/AIDroneMap/aidm-ui/pull/208#issuecomment-8142543364) passed on Linux x86-64 with the processor package. A [new installation and the sample job](https://github.com/AIDroneMap/aidm-ui/pull/218#issuecomment-8161606396) passed on Windows Server 2025 with the processor package and with the CUDA package. These runs used task API 2.9.0. With task API 2.9.1 and AIDM UI 0.3.0, a [new installation, the sample job, an update from 2.9.0 and the way back](https://github.com/AIDroneMap/aidm-ui/issues/217#issuecomment-8165965133) passed on Windows Server 2025 with both packages. With task API 2.9.1 and AIDM UI 0.3.1, a [new installation and the sample job](https://github.com/AIDroneMap/aidm-ui/issues/220#issuecomment-8178472689) passed on Linux x86-64 with the processor package. The next section has the Windows tests of 0.3.1. Apple silicon, Linux arm64 and a graphics card on Linux have no such record yet.
+
+### What was tested on Windows
+
+The [test record](https://github.com/AIDroneMap/aidm-ui/issues/220#issuecomment-8179861069) of 29 December 2026 holds two sample runs on Windows Server and a separate test on Windows 11.
+
+**The sample job on Windows Server 2025.** Two machines ran the published `aidm-ui-0.3.1-windows-x64.exe`. Each started from an empty data folder and installed task API 2.9.1 with engine 0.5.0 through the setup screens.
+
+| | Processor package | CUDA package |
+| --- | --- | --- |
+| Logical processors | 16 | 8 |
+| Memory | 32 GiB | 32 GiB |
+| Card and driver | No NVIDIA driver | NVIDIA L4, driver 576.57 |
+| Sample job | 73 photos, completed | 73 photos, completed |
+
+On both, six downloads matched the archive: the orthophoto, the surface model, the point cloud, the textured model, the GLB and the PDF report. The map and the 3D model opened. The map showed the orthophoto, and the surface model was a download only. An update from task API 2.9.0 and the way back passed too.
+
+**The CUDA package on Windows 11.** A tester reported a successful test on a 32-core computer with 32 GB of memory and a GeForce RTX 4090D. The tester gave the card's memory as 16 GB. The record does not list the versions, photos or downloads of this test. Only the two runs above show the 73-photo sample and the six checked downloads.
+
+The processor package has no recorded test on Windows 11.
 
 ### Update an engine that is already installed
 
@@ -114,7 +133,7 @@ The list needs task API 2.9.0 or later. An earlier engine ignores it and can sen
 3. Wait for the run to finish **and for the result downloads to become available**. An engine finishing does not mean the server has finished saving its archive.
 4. Download the archive and an individual output. Check that the ZIP opens and its files are present. Open the orthophoto in a program that reads GeoTIFF, if available.
 5. Open the project's **Results**. It opens on the latest run with results. Check the two viewer tiles and their sizes, and the downloads with the whole archive first.
-6. Choose **Open the map**. The sample asks for tiles. On Linux, the orthophoto and the surface model are layers. On Windows, engine 0.5.0 [leaves the tile folders empty](https://github.com/AIDroneMap/aidm/issues/347), so expect the orthophoto alone. The map reads it from its GeoTIFF, and the surface model is a download only. Pan and zoom, try the layers that are there, and go back with the toolbar.
+6. Choose **Open the map**. The sample asks for tiles. On Linux, the orthophoto and the surface model are layers. On Windows Server 2025, engine 0.5.0 [left the tile folders empty](https://github.com/AIDroneMap/aidm/issues/347), so the map showed the orthophoto from its GeoTIFF, and the surface model was a download only. The issue is closed because the Windows 11 test did not show this fault. If the surface model is missing from your map on Windows 11, report it there with the Windows build and the PROJ lines of the run's log. Pan and zoom, try the layers that are there, and go back with the toolbar.
 7. Choose **Open the 3D model** if a GLB was produced. It opens seen from the south, filling most of the view. Orbit and zoom, then choose **Reset view**. Leave the basemap off to check that the viewers need no external tile service.
 
 Do not expect every preset to produce every output. The interface should show the files the engine actually made, or explain that a viewer is unavailable.
