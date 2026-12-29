@@ -8,9 +8,11 @@ A pilot's normal installation should be a download, an app to open, and the setu
 
 Open the [releases page](https://github.com/AIDroneMap/aidm-ui/releases) and follow the install steps of the newest release.
 
-This guide describes AIDM UI 0.3.0. It offers task API 2.9.0 with engine 0.5.0 at first setup, on Windows 11, Linux and Apple silicon.
+This guide describes AIDM UI 0.3.1. It offers task API 2.9.1 with engine 0.5.0 at first setup, on Windows 11, Linux and Apple silicon.
 
-Version 0.2.1 offers task API 2.7.0 with engine 0.2.0 and installs no engine on Windows. On Linux and Mac it can also find the 2.9.0 package with **Look for a newer engine now**. It then lacks the trusted cluster list and the new messages described below, and no recorded test covers that pair. Install 0.3.0 first, then update the engine.
+Version 0.3.0 offers task API 2.9.0 with the same engine. It can find the 2.9.1 package with **Look for a newer engine now**.
+
+Version 0.2.1 offers task API 2.7.0 with engine 0.2.0 and installs no engine on Windows. On Linux and Mac it can also find the 2.9.1 package with **Look for a newer engine now**. It then lacks the trusted cluster list and the new messages described below, and no recorded test covers that pair. Install 0.3.1 first, then update the engine.
 
 | Computer | File | How to open it |
 | --- | --- | --- |
@@ -53,10 +55,10 @@ The local engine needs Windows 11 on x86-64 with AVX2, Linux on x86-64-v3 or ARM
 
 ### Use the released engine on this computer
 
-The built-in offer is the signed [API 2.9.0](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0) package with engine 0.5.0 and manifest sequence 2009000. A new installation gets it without a release check.
+The built-in offer is the signed [API 2.9.1](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.1) package with engine 0.5.0 and manifest sequence 2009001. A new installation gets it without a release check.
 
 1. Complete the setup wizard's computer check and choose **Install on this computer**.
-2. Check the offer before you approve the download. It must show 2.9.0 or a later released package. **Runs on** names the package, as the table below explains. Record what your installation offers.
+2. Check the offer before you approve the download. It must show 2.9.1 or a later released package. **Runs on** names the package, as the table below explains. Record what your installation offers.
 3. Follow any container runtime setup prompts. The wizard supports Podman or Docker on Linux and Apple's container tool on a supported Mac. Windows needs none. Approve only the installation you chose. Wait for the engine to become ready.
 4. Open **Engines** and check the reported API and engine versions. They should match the package you selected.
 
@@ -68,7 +70,7 @@ The built-in offer is the signed [API 2.9.0](https://github.com/AIDroneMap/aidm-
 
 To keep the engine off the card, choose **Use the processor only** under **Advanced** in **Engines**. The choice applies at the next install or start.
 
-Signature, compatibility or installation errors are failures to investigate, not checks to bypass. The [milestone record](../milestones/0004-windows-local-engine.md) names what was exercised on each platform with engine 0.5.0. A [new installation, the sample job, an update and the way back](https://github.com/AIDroneMap/aidm-ui/pull/208#issuecomment-8142543364) passed on Linux x86-64 with the processor package. A [new installation and the sample job](https://github.com/AIDroneMap/aidm-ui/pull/218#issuecomment-8161606396) passed on Windows Server 2025 with the processor package and with the CUDA package. Windows 11 itself, Apple silicon, Linux arm64 and a graphics card on Linux have no such record yet.
+Signature, compatibility or installation errors are failures to investigate, not checks to bypass. The [milestone record](../milestones/0004-windows-local-engine.md) names what was exercised on each platform with engine 0.5.0. A [new installation, the sample job, an update and the way back](https://github.com/AIDroneMap/aidm-ui/pull/208#issuecomment-8142543364) passed on Linux x86-64 with the processor package. A [new installation and the sample job](https://github.com/AIDroneMap/aidm-ui/pull/218#issuecomment-8161606396) passed on Windows Server 2025 with the processor package and with the CUDA package. These runs used task API 2.9.0. With task API 2.9.1 and AIDM UI 0.3.0, a [new installation, the sample job, an update from 2.9.0 and the way back](https://github.com/AIDroneMap/aidm-ui/issues/217#issuecomment-8165965133) passed on Windows Server 2025 with both packages. Windows 11 itself, Apple silicon, Linux arm64 and a graphics card on Linux have no such record yet.
 
 ### Update an engine that is already installed
 
@@ -157,7 +159,7 @@ To test an engine on another physical computer, repeat a project run with that e
 
 ## What engine 0.5.0 changes
 
-This section covers an update from an older engine. The engine facts come from the releases of [engine 0.4.0](https://github.com/AIDroneMap/aidm/releases/tag/v0.4.0), [engine 0.5.0](https://github.com/AIDroneMap/aidm/releases/tag/v0.5.0) and [task API 2.9.0](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0), read on 28 December 2026. The screens are those of AIDM UI 0.3.0.
+This section covers an update from an older engine. The engine facts come from the releases of [engine 0.4.0](https://github.com/AIDroneMap/aidm/releases/tag/v0.4.0), [engine 0.5.0](https://github.com/AIDroneMap/aidm/releases/tag/v0.5.0) and [task API 2.9.0](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.0), read on 28 December 2026. [Task API 2.9.1](https://github.com/AIDroneMap/aidm-api/releases/tag/v2.9.1) keeps engine 0.5.0. The screens are the same in AIDM UI 0.3.0 and 0.3.1.
 
 ### Photos, positions and capture times
 
@@ -218,7 +220,7 @@ To compute a survey with the new engine, open the project's **Settings**, choose
 
 - **Retry** starts a failed or cancelled run again as a new run. From engine 0.4.0, a retry on the same engine keeps the finished stages, and the stage that was stopped starts over. The cancelled run stays cancelled.
 - An engine before 0.4.0 keeps no record of the stop. After an update, start a new run from **Settings** in place of a retry of such a run.
-- With task API 2.9.0, a quick **Retry** after a cancel can show **Waiting for the previous run to stop**. The new run starts by itself when the earlier one has ended.
+- From task API 2.9.0 on, a quick **Retry** after a cancel can show **Waiting for the previous run to stop**. The new run starts by itself when the earlier one has ended.
 - With **Reduce disk space use**, a retry that needs a deleted file repeats the run from matching the photos.
 - Results are ready when the downloads appear, not when the engine ends. Until then the run shows **Fetching results**. If it shows **Could not fetch results.**, choose **Try fetching results again**. A cancelled run has no archive.
 
